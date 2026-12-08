@@ -11,14 +11,17 @@ import 'package:memora/features/m1_auth/domain/auth_models.dart';
 // Override at build/run time with `--dart-define=MEMORA_API_URL=...` (e.g. for physical devices).
 const String _envApiBaseUrl = String.fromEnvironment('MEMORA_API_URL');
 
+/// Resolves the backend API base URL from `--dart-define=MEMORA_API_URL` or platform defaults.
 String get apiBaseUrl {
   if (_envApiBaseUrl.isNotEmpty) return _envApiBaseUrl;
   // Android emulator maps 10.0.2.2 to the host machine's localhost.
   return kIsWeb ? 'http://127.0.0.1:8000' : 'http://10.0.2.2:8000';
 }
 
+/// Riverpod provider for encrypted token storage.
 final tokenStorageProvider = Provider<TokenStorage>((ref) => SecureTokenStorage());
 
+/// Riverpod provider for the shared authenticated Dio client.
 final Provider<Dio> apiClientProvider = Provider<Dio>((ref) {
   return createApiClient(
     baseUrl: apiBaseUrl,
@@ -27,6 +30,7 @@ final Provider<Dio> apiClientProvider = Provider<Dio>((ref) {
   );
 });
 
+/// Riverpod provider for [AuthRepository].
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthApiRepository(
     dio: ref.watch(apiClientProvider),
@@ -34,6 +38,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
   );
 });
 
+/// Immutable UI state for authentication, current profile, and pending feedback.
 class AuthState {
   const new({
     this.session = const UnauthenticatedSession(),
@@ -69,6 +74,7 @@ class AuthState {
   }
 }
 
+/// Riverpod controller managing login, registration, profile updates, and logout.
 final authControllerProvider = NotifierProvider<AuthController, AuthState>(AuthController.new);
 
 /// Listenable bridge so `go_router` reacts immediately to auth session changes.
@@ -82,12 +88,14 @@ final sessionListenableProvider = Provider<ValueNotifier<AuthSession>>((ref) {
   return notifier;
 });
 
+/// Notifier driving auth state transitions and keeping [AuthSession] in sync with the router.
 class AuthController extends Notifier<AuthState> {
   @override
   AuthState build() => const AuthState();
 
   AuthRepository get _repo => ref.read(authRepositoryProvider);
 
+  /// Signs in with email/password and stores tokens; routes unverified accounts to [UnverifiedSession].
   Future<bool> login({required String email, required String password}) async {
     state = state.copyWith(busy: true, clearError: true, clearInfo: true);
     try {
@@ -113,6 +121,7 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Registers a new account and moves to [UnverifiedSession] until email verification completes.
   Future<bool> register({
     required String name,
     required String email,
@@ -160,6 +169,7 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Updates the user's name or email and refreshes the active session.
   Future<bool> updateProfile({String? name, String? email}) async {
     state = state.copyWith(busy: true, clearError: true, clearInfo: true);
     try {
@@ -180,12 +190,14 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Signs out on the server (best-effort) and clears local tokens.
   Future<void> logout() async {
     state = state.copyWith(busy: true, clearError: true, clearInfo: true);
     await _repo.logout();
     state = const AuthState();
   }
 
+  /// Permanently deletes the user's account and resets local auth state.
   Future<bool> deleteAccount() async {
     state = state.copyWith(busy: true, clearError: true, clearInfo: true);
     try {
@@ -202,6 +214,7 @@ class AuthController extends Notifier<AuthState> {
     state = const AuthState();
   }
 
+  /// Resets an active session back to unauthenticated when token refresh fails.
   void handleSessionExpired() {
     if (state.session is AuthenticatedSession) {
       state = const AuthState(error: UnauthenticatedFailure());

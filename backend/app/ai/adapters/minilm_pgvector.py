@@ -78,6 +78,7 @@ class MiniLmPgvectorSemanticIndex:
         memory_id: UUID,
         passages: Sequence[TextPassage],
     ) -> None:
+        """Embed passages with MiniLM and atomically replace rows in `passage_embeddings`."""
         async def _run() -> None:
             vectors = await self._embed([p.text for p in passages]) if passages else []
             async with self._sessions() as session:
@@ -115,6 +116,7 @@ class MiniLmPgvectorSemanticIndex:
         min_score: float = 0.35,
         allowed_memory_ids: frozenset[UUID] | None = None,
     ) -> list[PassageHit]:
+        """Run cosine-similarity search strictly scoped to `owner_id`'s embeddings."""
         if allowed_memory_ids is not None and not allowed_memory_ids:
             return []
 
@@ -168,6 +170,7 @@ class MiniLmPgvectorSemanticIndex:
         return await self._breaker.call(_run)
 
     async def delete_for_memory(self, owner_id: UUID, memory_id: UUID) -> None:
+        """Delete all embedding rows for a single memory."""
         async with self._sessions() as session:
             await session.execute(
                 text(
@@ -179,6 +182,7 @@ class MiniLmPgvectorSemanticIndex:
             await session.commit()
 
     async def delete_for_owner(self, owner_id: UUID) -> None:
+        """Delete all embedding rows belonging to `owner_id` (used on account deletion)."""
         async with self._sessions() as session:
             await session.execute(
                 text("DELETE FROM passage_embeddings WHERE owner_id = :owner_id"),

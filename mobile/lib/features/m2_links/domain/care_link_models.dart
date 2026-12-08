@@ -1,7 +1,9 @@
 import 'package:memora/core/routing/app_router.dart';
 
+/// Lifecycle status of a patient–doctor or patient–caretaker care link.
 enum CareLinkStatus { pending, active, declined, ended }
 
+/// Care link record connecting a patient with a doctor or caretaker.
 class CareLinkItem {
   const new({
     required this.linkId,
@@ -68,6 +70,7 @@ class CareLinkItem {
       };
 }
 
+/// Contract for listing, requesting, accepting, declining, and ending care links.
 abstract interface class CareLinkRepository {
   Future<List<CareLinkItem>> listLinks();
   Future<String> sendRequest(String patientEmail);

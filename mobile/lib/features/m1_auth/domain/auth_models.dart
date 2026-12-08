@@ -1,5 +1,6 @@
 import 'package:memora/core/routing/app_router.dart';
 
+/// Authenticated user profile returned by login, register, and `/profile`.
 class UserProfile {
   const new({
     required this.userId,
@@ -34,6 +35,7 @@ class UserProfile {
       };
 }
 
+/// Access and refresh JWT pair issued on login or token refresh.
 class AuthTokenPair {
   const new({
     required this.accessToken,
@@ -54,6 +56,7 @@ class AuthTokenPair {
   final int expiresIn;
 }
 
+/// Result of updating profile fields, indicating whether an email change awaits verification.
 class ProfileUpdateResult {
   const new({required this.profile, required this.emailChangePending});
 
@@ -61,6 +64,7 @@ class ProfileUpdateResult {
   final bool emailChangePending;
 }
 
+/// Contract for authentication, verification, password reset, and profile operations.
 abstract interface class AuthRepository {
   Future<UserProfile> register({
     required String name,

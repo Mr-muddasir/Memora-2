@@ -27,6 +27,8 @@ class SendLinkResponse(BaseModel):
 
 
 class CareLinkResponse(BaseModel):
+    """Care link view including participant names and role-based visibility summary."""
+
     link_id: UUID
     patient_id: UUID
     member_id: UUID
@@ -71,6 +73,7 @@ async def send_link_request(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> SendLinkResponse:
+    """Allow a Doctor or Caretaker to request a care link with a Patient by email."""
     msg = await service.send_request(actor, patient_email=str(body.patient_email))
     return SendLinkResponse(message=msg)
 
@@ -80,6 +83,7 @@ async def list_links(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> list[CareLinkResponse]:
+    """List all care links where the authenticated user is either patient or member."""
     links = await service.list_links(actor)
     return [CareLinkResponse.from_domain(link) for link in links]
 
@@ -90,6 +94,7 @@ async def accept_link(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> CareLinkResponse:
+    """Patient accepts a pending care link request, activating data sharing."""
     return CareLinkResponse.from_domain(await service.accept(actor, link_id))
 
 
@@ -99,6 +104,7 @@ async def decline_link(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> CareLinkResponse:
+    """Patient declines a pending care link request."""
     return CareLinkResponse.from_domain(await service.decline(actor, link_id))
 
 
@@ -108,4 +114,5 @@ async def end_or_cancel_link(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> CareLinkResponse:
+    """End an active care link (either party) or cancel a pending request (member)."""
     return CareLinkResponse.from_domain(await service.end_or_cancel(actor, link_id))

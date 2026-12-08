@@ -8,6 +8,7 @@ abstract interface class TokenStorage {
   Future<void> clear();
 }
 
+/// [TokenStorage] implementation backed by [FlutterSecureStorage].
 class SecureTokenStorage implements TokenStorage {
   new([FlutterSecureStorage? storage])
       : _storage = storage ?? const FlutterSecureStorage();

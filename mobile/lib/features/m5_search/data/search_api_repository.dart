@@ -3,6 +3,7 @@ import 'package:memora/core/device/audio_services.dart';
 import 'package:memora/core/errors/app_failure.dart';
 import 'package:memora/features/m5_search/domain/search_models.dart';
 
+/// Dio implementation of [SearchRepository] calling `/api/v1/search` and `/api/v1/search/voice`.
 class SearchApiRepository implements SearchRepository {
   const new({required this.dio});
   final Dio dio;

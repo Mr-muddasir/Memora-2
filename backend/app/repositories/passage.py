@@ -13,6 +13,8 @@ from app.repositories.base import OwnerScopedMongoRepository
 
 
 class PassageRepository(Protocol):
+    """Port for storing and querying owner-scoped text passages."""
+
     async def replace_for_memory(
         self, owner_id: UUID, memory_id: UUID, passages: Sequence[TextPassage]
     ) -> None: ...
@@ -41,15 +43,19 @@ def _doc_to_passage(doc: Mapping[str, Any]) -> TextPassage:
 
 
 class MongoPassageRepository(OwnerScopedMongoRepository):
+    """MongoDB implementation of `PassageRepository`, always scoped by `owner_id`."""
+
     def __init__(self, collection: AsyncCollection[dict[str, Any]]) -> None:
         super().__init__(collection)
 
     async def ensure_indexes(self) -> None:
+        """Create the compound `(owner_id, memory_id, position)` index if missing."""
         await self._collection.create_index([("owner_id", 1), ("memory_id", 1), ("position", 1)])
 
     async def replace_for_memory(
         self, owner_id: UUID, memory_id: UUID, passages: Sequence[TextPassage]
     ) -> None:
+        """Idempotently replace all passages belonging to a single memory."""
         await self.delete_for_memory(owner_id, memory_id)
         for p in passages:
             await self._insert_one(
@@ -66,6 +72,7 @@ class MongoPassageRepository(OwnerScopedMongoRepository):
             )
 
     async def list_for_memory(self, owner_id: UUID, memory_id: UUID) -> list[TextPassage]:
+        """Return all passages for `memory_id` in reading order (`position` ascending)."""
         docs = await self._find_many(
             owner_id,
             {"memory_id": str(memory_id)},
@@ -77,6 +84,7 @@ class MongoPassageRepository(OwnerScopedMongoRepository):
     async def get_many(
         self, owner_id: UUID, passage_ids: Collection[UUID]
     ) -> dict[UUID, TextPassage]:
+        """Batch-fetch passages by ID within `owner_id` for search result hydration."""
         if not passage_ids:
             return {}
         ids = [str(pid) for pid in set(passage_ids)]

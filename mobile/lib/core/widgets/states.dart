@@ -91,6 +91,7 @@ class ConfirmDialog extends StatelessWidget {
   final String confirmLabel;
   final String cancelLabel;
 
+  /// Opens [ConfirmDialog] and resolves to `true` only when the user confirms.
   static Future<bool> show(
     BuildContext context, {
     required String title,

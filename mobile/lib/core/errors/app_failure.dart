@@ -7,50 +7,59 @@ sealed class AppFailure implements Exception {
   final String message;
 }
 
+/// Failure raised when the device cannot reach the server or a request times out.
 final class OfflineFailure extends AppFailure {
   const new()
       : super('No internet connection. Please connect and try again.');
 }
 
+/// Failure raised when the user's access/refresh session is missing or expired.
 final class UnauthenticatedFailure extends AppFailure {
   const new([
     super.message = 'Your session has ended. Please log in again.',
   ]);
 }
 
+/// Failure raised when login is blocked because the email address is not yet verified.
 final class EmailNotVerifiedFailure extends AppFailure {
   const new([
     super.message = 'Please verify your email address before logging in.',
   ]);
 }
 
+/// Failure raised when the authenticated user lacks permission for a resource.
 final class AccessDeniedFailure extends AppFailure {
   const new([
     super.message = 'You do not have access to this information.',
   ]);
 }
 
+/// Failure raised when a requested record does not exist on the server.
 final class NotFoundFailure extends AppFailure {
   const new([
     super.message = 'The requested information was not found.',
   ]);
 }
 
+/// Failure raised on invalid input, optionally carrying per-field validation messages.
 final class ValidationFailure extends AppFailure {
   const new(super.message, {this.fieldErrors = const {}});
   final Map<String, String> fieldErrors;
 }
 
+/// Failure raised when an operation conflicts with existing server state (e.g. duplicate email).
 final class ConflictFailure extends AppFailure {
   const new(super.message);
 }
 
+/// Failure raised when the backend rate-limits repeated requests.
 final class RateLimitedFailure extends AppFailure {
   const new([
     super.message = 'Too many requests. Please wait a moment and try again.',
   ]);
 }
 
+/// Fallback failure for unexpected 5xx or unparsed server responses.
 final class ServerFailure extends AppFailure {
   const new([
     super.message = 'Something went wrong. Please try again.',

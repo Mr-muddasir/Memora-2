@@ -2,8 +2,10 @@ import 'package:memora/core/device/audio_services.dart';
 import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/features/m3_memories/domain/memory_models.dart';
 
+/// Discriminator for the four response shapes returned by `/api/v1/search`.
 enum SearchResultKind { results, empty, itemAnswer, itemNotFound }
 
+/// A single ranked memory match returned for a general text/voice search query.
 class RankedMemoryHit {
   const new({
     required this.memoryId,
@@ -48,6 +50,7 @@ class RankedMemoryHit {
       };
 }
 
+/// Recorded sighting of a tracked item (e.g. keys, glasses) within a memory.
 class ItemSighting {
   const new({
     required this.itemId,
@@ -83,6 +86,7 @@ class ItemSighting {
   final double? confidence;
 }
 
+/// Parsed search response covering ranked memories or an item-location answer.
 class SearchOutcome {
   const new({
     required this.kind,
@@ -137,6 +141,7 @@ class SearchOutcome {
       };
 }
 
+/// Contract for running text/voice searches and transcribing spoken queries.
 abstract interface class SearchRepository {
   Future<SearchOutcome> search(String queryText);
   Future<String> recognizeVoiceQuery(RecordedClip clip);

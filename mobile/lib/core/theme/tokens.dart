@@ -40,6 +40,7 @@ class MemoraColors extends ThemeExtension<MemoraColors> {
 
   Color get patient => primary;
 
+  /// Light palette tokens for warm-paper high-contrast UI.
   static const light = MemoraColors(
     paper: Color(0xFFFAF6EF),
     surface: Color(0xFFFFFDF8),
@@ -58,6 +59,7 @@ class MemoraColors extends ThemeExtension<MemoraColors> {
     caretaker: Color(0xFF566428),
   );
 
+  /// Dark palette tokens for low-glare reading.
   static const dark = MemoraColors(
     paper: Color(0xFF121715),
     surface: Color(0xFF1A211F),
@@ -166,11 +168,13 @@ abstract final class MemoraMotion {
   static const Duration normal = Duration(milliseconds: 220);
   static const Curve curve = Curves.easeOutCubic;
 
+  /// Returns zero duration when the user has enabled reduced motion.
   static Duration of(BuildContext context, [Duration normalDuration = normal]) {
     return MediaQuery.disableAnimationsOf(context) ? Duration.zero : normalDuration;
   }
 }
 
+/// Convenience getters for accessing [MemoraColors] and [TextTheme] from a [BuildContext].
 extension MemoraThemeContext on BuildContext {
   MemoraColors get colors => Theme.of(this).extension<MemoraColors>()!;
   TextTheme get textStyles => Theme.of(this).textTheme;

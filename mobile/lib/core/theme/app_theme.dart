@@ -4,7 +4,10 @@ import 'package:memora/core/theme/tokens.dart';
 /// Builds Material 3 light and dark themes directly from [MemoraColors]
 /// so Material widgets and custom Memora widgets always agree (DESIGN.md §2.4, §3).
 abstract final class AppTheme {
+  /// Returns the Material 3 light theme using [MemoraColors.light].
   static ThemeData light() => _build(MemoraColors.light, Brightness.light);
+
+  /// Returns the Material 3 dark theme using [MemoraColors.dark].
   static ThemeData dark() => _build(MemoraColors.dark, Brightness.dark);
 
   static ThemeData _build(MemoraColors c, Brightness brightness) {

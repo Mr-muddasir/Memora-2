@@ -37,6 +37,7 @@ class DataStores:
     redis: Redis
 
     async def close(self) -> None:
+        """Close Postgres, MongoDB, and Redis connection pools cleanly on shutdown."""
         await self.pg_engine.dispose()
         await self.mongo_client.close()
         await self.redis.aclose()

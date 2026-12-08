@@ -20,6 +20,7 @@ _SAFE_KEY = re.compile(r"^[a-z0-9\-]+/[0-9a-f\-]{36}/[0-9a-f\-]{36}/[0-9a-f\-]{3
 
 
 def build_storage_key(bucket: str, owner_id: UUID, memory_id: UUID, extension: str) -> str:
+    """Generate a validated, random storage key scoped by bucket, owner, and memory."""
     ext = extension.lstrip(".").lower()
     key = f"{bucket}/{owner_id}/{memory_id}/{uuid4()}.{ext}"
     if not _SAFE_KEY.fullmatch(key):
@@ -28,6 +29,8 @@ def build_storage_key(bucket: str, owner_id: UUID, memory_id: UUID, extension: s
 
 
 class FileStorage(Protocol):
+    """Port for private binary object storage (voice audio and photos)."""
+
     async def put(self, key: str, data: bytes, *, content_type: str) -> None: ...
 
     async def get(self, key: str) -> bytes: ...

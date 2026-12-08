@@ -68,6 +68,7 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
     }
   }
 
+  /// Starts or stops a 3-second poll timer while any memory is still processing.
   void _syncPolling() {
     final hasProcessing = ref.read(patientMemoriesControllerProvider).hasProcessing;
     if (hasProcessing && (_pollTimer == null || !_pollTimer!.isActive)) {

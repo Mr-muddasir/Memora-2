@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/theme/tokens.dart';
 
+/// Visual hierarchy variants for [AppButton].
 enum AppButtonVariant { primary, secondary, text, destructive }
 
 /// Shared button with ≥ 48 dp touch target (56 dp for primary/secondary/destructive).

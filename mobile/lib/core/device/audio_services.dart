@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+/// Audio clip payload returned after stopping a microphone recording.
 class RecordedClip {
   const new({
     required this.bytes,
@@ -37,16 +38,19 @@ abstract interface class AudioPlayerService {
   Future<void> dispose();
 }
 
+/// Riverpod factory provider for creating [AudioRecorderService] instances.
 final Provider<AudioRecorderService Function()> audioRecorderFactoryProvider =
     Provider<AudioRecorderService Function()>(
       (_) => DeviceAudioRecorderService.new,
     );
 
+/// Riverpod factory provider for creating [AudioPlayerService] instances.
 final Provider<AudioPlayerService Function()> audioPlayerFactoryProvider =
     Provider<AudioPlayerService Function()>(
       (_) => DeviceAudioPlayerService.new,
     );
 
+/// Concrete [AudioRecorderService] backed by the `record` package using temp `.m4a` files.
 class DeviceAudioRecorderService implements AudioRecorderService {
   new() : _recorder = AudioRecorder();
 
@@ -124,6 +128,7 @@ class DeviceAudioRecorderService implements AudioRecorderService {
   Future<void> dispose() => _recorder.dispose();
 }
 
+/// Concrete [AudioPlayerService] backed by `just_audio` for playing in-memory audio bytes.
 class DeviceAudioPlayerService implements AudioPlayerService {
   new() : _player = AudioPlayer();
 

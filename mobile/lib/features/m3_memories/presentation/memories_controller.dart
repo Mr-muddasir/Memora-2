@@ -7,14 +7,17 @@ import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 import 'package:memora/features/m3_memories/data/memory_api_repository.dart';
 import 'package:memora/features/m3_memories/domain/memory_models.dart';
 
+/// Riverpod provider for [MemoryRepository].
 final memoryRepositoryProvider = Provider<MemoryRepository>((ref) {
   return MemoryApiRepository(dio: ref.watch(apiClientProvider));
 });
 
+/// Riverpod provider for [TxtFilePickerService].
 final txtFilePickerProvider = Provider<TxtFilePickerService>((ref) {
   return const DeviceTxtFilePickerService();
 });
 
+/// Immutable UI state for the patient's paginated memories timeline and active filters.
 class MemoriesListState {
   const new({
     this.items = const [],
@@ -63,11 +66,13 @@ class MemoriesListState {
   }
 }
 
+/// Riverpod controller managing the patient's memories list, filters, and CRUD actions.
 final patientMemoriesControllerProvider =
     NotifierProvider<PatientMemoriesController, MemoriesListState>(
   PatientMemoriesController.new,
 );
 
+/// Notifier driving memory listing, cursor pagination, filtering, creation, and polling.
 class PatientMemoriesController extends Notifier<MemoriesListState> {
   @override
   MemoriesListState build() => const MemoriesListState();
@@ -82,6 +87,7 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     };
   }
 
+  /// Loads the first page of memories for [patientId] (or the signed-in patient).
   Future<void> load({String? patientId}) async {
     final pid = patientId ?? _currentPatientId;
     if (pid == null) return;
@@ -102,6 +108,7 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     }
   }
 
+  /// Appends the next cursor page of memories when available.
   Future<void> loadMore({String? patientId}) async {
     final pid = patientId ?? _currentPatientId;
     if (pid == null || !state.hasMore || state.loadingMore || state.loading) return;

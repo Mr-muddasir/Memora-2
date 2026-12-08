@@ -37,6 +37,7 @@ Dio createApiClient({
 
 typedef VoidCallback = void Function();
 
+/// Attaches Bearer tokens to outgoing requests and refreshes expired access tokens once on 401.
 class _AuthAndRefreshInterceptor extends Interceptor {
   new({
     required this.dio,

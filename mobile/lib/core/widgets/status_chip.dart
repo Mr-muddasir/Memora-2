@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/theme/tokens.dart';
 
+/// Server-side AI/indexing processing status displayed on a memory card.
 enum MemoryProcessingStatus { processing, ready, failed }
 
 /// Processing / Ready / Failed chip (DESIGN.md §2.3, §7).

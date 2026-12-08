@@ -50,6 +50,7 @@ final class AuthenticatedSession extends AuthSession {
   final String name;
 }
 
+/// Named route paths and role-prefixed path helpers for GoRouter navigation.
 abstract final class AppRoutes {
   static const login = '/login';
   static const register = '/register';
@@ -112,6 +113,7 @@ String? _guardRoleRoute(UserRole role, String location) {
   return prefix;
 }
 
+/// Builds the application [GoRouter] wired to [sessionListenable] for auth and role guards.
 GoRouter createAppRouter({
   required ValueListenable<AuthSession> sessionListenable,
   String? initialLocation,
@@ -195,6 +197,7 @@ List<RouteBase> _roleSubtree(UserRole role) {
   ];
 }
 
+/// Role-specific navigation shell hosting Home/Patients, Add (patient), Care links, and Profile tabs.
 class _RoleShellHome extends ConsumerStatefulWidget {
   const new({required this.role});
   final UserRole role;

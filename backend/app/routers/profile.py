@@ -44,6 +44,7 @@ async def get_profile(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> ProfileResponse:
+    """Return the authenticated user's profile."""
     profile = await service.get_profile(actor.user_id)
     return ProfileResponse.from_domain(profile)
 
@@ -54,6 +55,7 @@ async def update_profile(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> UpdateProfileResponse:
+    """Update display name and/or initiate a verified email change."""
     profile, pending = await service.update_profile(
         actor,
         name=body.name,
@@ -70,6 +72,7 @@ async def record_llm_consent(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> ProfileResponse:
+    """Record the Patient's explicit consent to use cloud LLM Q&A features."""
     profile = await service.record_llm_consent(actor)
     return ProfileResponse.from_domain(profile)
 
@@ -80,5 +83,6 @@ async def delete_account(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> dict[str, str]:
+    """Permanently delete the caller's account and owned data (requires `confirm=true`)."""
     await service.delete_account(actor, confirm=body.confirm)
     return {"status": "deleted"}

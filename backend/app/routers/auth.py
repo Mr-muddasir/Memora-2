@@ -20,6 +20,8 @@ _AuthRateLimit = Depends(rate_limit("auth"))
 
 
 class RegisterRequest(BaseModel):
+    """Payload for creating a new user account."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=100)
@@ -57,6 +59,8 @@ class PasswordResetConfirmRequest(BaseModel):
 
 
 class ProfileResponse(BaseModel):
+    """Public profile representation returned by auth and profile endpoints."""
+
     user_id: UUID
     name: str
     email: str
@@ -77,6 +81,8 @@ class ProfileResponse(BaseModel):
 
 
 class TokensResponse(BaseModel):
+    """Access and refresh JWT pair returned after login or token refresh."""
+
     access_token: str
     refresh_token: str
     expires_in: int
@@ -115,6 +121,7 @@ async def register(
     body: RegisterRequest,
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> ProfileResponse:
+    """Register a new Patient, Doctor, or Caretaker and trigger email verification."""
     profile = await service.register(
         name=body.name,
         email=str(body.email),
@@ -130,6 +137,7 @@ async def resend_verification(
     body: ResendVerificationRequest,
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> MessageResponse:
+    """Resend verification email without revealing whether the address exists."""
     await service.resend_verification(email=str(body.email))
     return MessageResponse(
         message="If this email address is waiting for verification, a new email was sent."
@@ -141,6 +149,7 @@ async def login(
     body: LoginRequest,
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> LoginResponse:
+    """Authenticate with email/password and return profile plus JWT pair."""
     profile, tokens = await service.login(email=str(body.email), password=body.password)
     return LoginResponse(
         profile=ProfileResponse.from_domain(profile),
@@ -153,6 +162,7 @@ async def refresh(
     body: RefreshRequest,
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> TokensResponse:
+    """Exchange a valid refresh token for a fresh access/refresh token pair."""
     tokens = await service.refresh(refresh_token=body.refresh_token)
     return TokensResponse.from_domain(tokens)
 
@@ -163,6 +173,7 @@ async def logout(
     token: Annotated[str, Depends(get_bearer_token)],
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> None:
+    """Revoke the caller's active session for the presented access token."""
     await service.logout(access_token=token, user_id=actor.user_id)
 
 
@@ -171,6 +182,7 @@ async def password_reset(
     body: PasswordResetRequest,
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> MessageResponse:
+    """Initiate a password reset email while keeping account existence private."""
     msg = await service.request_password_reset(email=str(body.email))
     return MessageResponse(message=msg)
 
@@ -180,5 +192,6 @@ async def password_reset_confirm(
     body: PasswordResetConfirmRequest,
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> MessageResponse:
+    """Complete a password reset using the emailed token and a policy-compliant password."""
     await service.confirm_password_reset(token=body.token, new_password=body.new_password)
     return MessageResponse(message="Your password has been updated. You can now log in.")

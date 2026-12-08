@@ -15,6 +15,8 @@ from app.domain.errors import AiUnavailableError, DomainError
 
 
 class CircuitBreaker:
+    """Tracks consecutive AI failures and short-circuits calls while open."""
+
     def __init__(self, *, failure_threshold: int = 5, reset_timeout_s: float = 60.0) -> None:
         self._threshold = max(failure_threshold, 1)
         self._reset_s = max(reset_timeout_s, 1.0)
@@ -23,11 +25,13 @@ class CircuitBreaker:
 
     @property
     def is_open(self) -> bool:
+        """True while the breaker is tripped and within `reset_timeout_s`."""
         if self._opened_at is None:
             return False
         return (time.monotonic() - self._opened_at) < self._reset_s
 
     async def call[T](self, fn: Callable[[], Awaitable[T]]) -> T:
+        """Execute `fn`, tripping the breaker on unexpected exceptions."""
         if self.is_open:
             raise AiUnavailableError()
         try:

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/theme/tokens.dart';
 
+/// Visual tone for [NoticeBanner] (informational accent vs. neutral disclaimer).
 enum NoticeBannerVariant { info, disclaimer }
 
 /// Calm notice banner for AI notices, medical disclaimers and pending link alerts (DESIGN.md §7).

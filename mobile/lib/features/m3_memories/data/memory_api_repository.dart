@@ -6,6 +6,7 @@ import 'package:memora/core/device/audio_services.dart';
 import 'package:memora/core/errors/app_failure.dart';
 import 'package:memora/features/m3_memories/domain/memory_models.dart';
 
+/// [TxtFilePickerService] implementation using `file_picker` for `.txt` transcript uploads.
 class DeviceTxtFilePickerService implements TxtFilePickerService {
   const new();
 
@@ -22,6 +23,7 @@ class DeviceTxtFilePickerService implements TxtFilePickerService {
   }
 }
 
+/// Dio implementation of [MemoryRepository] talking to `/api/v1/memories` and `/api/v1/patients/{id}/memories`.
 class MemoryApiRepository implements MemoryRepository {
   const new({required this.dio});
   final Dio dio;

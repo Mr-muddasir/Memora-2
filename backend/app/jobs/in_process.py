@@ -34,14 +34,17 @@ class InProcessMemoryJobScheduler:
         process_fn: MemoryTaskFn,
         delete_fn: MemoryTaskFn,
     ) -> None:
+        """Attach the service's processing and deletion coroutines at startup."""
         self._process_fn = process_fn
         self._delete_fn = delete_fn
 
     async def schedule_process(self, owner_id: UUID, memory_id: UUID) -> None:
+        """Enqueue background transcription/indexing for `(owner_id, memory_id)`."""
         assert self._process_fn is not None  # noqa: S101
         await self._dispatch(self._process_fn, owner_id, memory_id)
 
     async def schedule_delete(self, owner_id: UUID, memory_id: UUID) -> None:
+        """Enqueue idempotent cleanup of a deleted memory's passages, vectors, and files."""
         assert self._delete_fn is not None  # noqa: S101
         await self._dispatch(self._delete_fn, owner_id, memory_id)
 

@@ -15,6 +15,8 @@ from app.domain.models import Profile
 
 
 class ProfileRepository(Protocol):
+    """Port for persisting user profiles and LLM consent timestamps."""
+
     async def create(
         self, *, user_id: UUID, name: str, role: Role, created_at: datetime
     ) -> None: ...
@@ -37,6 +39,7 @@ class PostgresProfileRepository:
         self._sessions = session_factory
 
     async def create(self, *, user_id: UUID, name: str, role: Role, created_at: datetime) -> None:
+        """Insert a newly registered user's immutable role and display name."""
         async with self._sessions() as session:
             await session.execute(
                 text(
@@ -53,6 +56,7 @@ class PostgresProfileRepository:
             await session.commit()
 
     async def get_by_id(self, user_id: UUID, *, email: str = "") -> Profile | None:
+        """Load one user profile by `user_id`, returning None if absent."""
         async with self._sessions() as session:
             row = (
                 (
@@ -79,6 +83,7 @@ class PostgresProfileRepository:
         )
 
     async def get_names_by_ids(self, user_ids: Collection[UUID]) -> dict[UUID, str]:
+        """Batch-resolve display names for a set of user IDs (avoids N+1 lookups)."""
         if not user_ids:
             return {}
         stmt = text("SELECT user_id, name FROM profiles WHERE user_id IN :ids").bindparams(
@@ -89,6 +94,7 @@ class PostgresProfileRepository:
         return {row["user_id"]: str(row["name"]) for row in rows}
 
     async def update_name(self, user_id: UUID, name: str) -> None:
+        """Update the user's display name."""
         async with self._sessions() as session:
             await session.execute(
                 text("UPDATE profiles SET name = :name WHERE user_id = :user_id"),
@@ -97,6 +103,7 @@ class PostgresProfileRepository:
             await session.commit()
 
     async def record_llm_consent(self, user_id: UUID, consented_at: datetime) -> None:
+        """Stamp the UTC time when a Patient consented to cloud LLM Q&A."""
         async with self._sessions() as session:
             await session.execute(
                 text("UPDATE profiles SET llm_consent_at = :consented_at WHERE user_id = :user_id"),
@@ -105,6 +112,7 @@ class PostgresProfileRepository:
             await session.commit()
 
     async def delete(self, user_id: UUID) -> None:
+        """Delete the user's profile row during account deletion."""
         async with self._sessions() as session:
             await session.execute(
                 text("DELETE FROM profiles WHERE user_id = :user_id"),

@@ -3,12 +3,14 @@ import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/layout/window_class.dart';
 import 'package:memora/core/theme/tokens.dart';
 
+/// Memory creation options presented in [AddMemorySheet].
 enum AddMemoryChoice { textNote, voiceNote, photo, transcript }
 
 /// S-06 Add Memory adaptive sheet (bottom sheet on compact, 480 dp dialog on medium/expanded).
 class AddMemorySheet extends StatelessWidget {
   const new({super.key});
 
+  /// Shows [AddMemorySheet] as a bottom sheet on compact screens or a dialog on larger windows.
   static Future<AddMemoryChoice?> show(BuildContext context) {
     final wClass = windowClassOf(context);
     if (wClass == WindowClass.compact) {

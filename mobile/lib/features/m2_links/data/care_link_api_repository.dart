@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:memora/core/errors/app_failure.dart';
 import 'package:memora/features/m2_links/domain/care_link_models.dart';
 
+/// Dio implementation of [CareLinkRepository] talking to `/api/v1/links`.
 class CareLinkApiRepository implements CareLinkRepository {
   const new({required this._dio});
   final Dio _dio;

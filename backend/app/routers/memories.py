@@ -46,6 +46,8 @@ class UpdateMemoryRequest(BaseModel):
 
 
 class MemoryResponse(BaseModel):
+    """API representation of a memory; list views omit full `text`/`transcript`."""
+
     memory_id: UUID
     owner_id: UUID
     author_id: UUID
@@ -108,6 +110,7 @@ async def create_text_note(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
+    """Save a Patient's text note and enqueue passage indexing."""
     memory = await service.create_text_note(actor, text=body.text)
     return MemoryResponse.from_domain(memory)
 
@@ -123,6 +126,7 @@ async def create_voice_note(
     service: Annotated[MemoryService, Depends(_memory_service)],
     duration_s: Annotated[float | None, Form()] = None,
 ) -> MemoryResponse:
+    """Store a Patient's voice recording and enqueue Whisper transcription + indexing."""
     raw_bytes = await file.read()
     memory = await service.create_voice_note(
         actor,
@@ -191,6 +195,7 @@ async def create_care_note(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
+    """Allow an actively linked Doctor to create a care note for a Patient."""
     memory = await service.create_care_note(actor, patient_id=body.patient_id, text=body.text)
     return MemoryResponse.from_domain(memory)
 
@@ -208,6 +213,7 @@ async def list_patient_memories(
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=100)] = None,
 ) -> Page[MemoryResponse]:
+    """List role-filtered memories for `patient_id` with cursor pagination."""
     page = await service.list_patient_memories(
         actor,
         patient_id=patient_id,
@@ -230,6 +236,7 @@ async def get_memory(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
+    """Return full details of a single memory after access-policy verification."""
     memory = await service.get_memory(actor, memory_id)
     return MemoryResponse.from_domain(memory, include_full=True)
 
@@ -240,6 +247,7 @@ async def get_memory_audio(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> Response:
+    """Stream the private audio recording for a voice note."""
     audio_bytes, media_type = await service.get_voice_audio(actor, memory_id)
     return Response(content=audio_bytes, media_type=media_type)
 
@@ -251,6 +259,7 @@ async def update_memory(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
+    """Edit a memory's text or voice transcript and trigger re-indexing."""
     memory = await service.update_memory(
         actor, memory_id, text=body.text, transcript=body.transcript
     )
@@ -263,6 +272,7 @@ async def delete_memory(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> dict[str, str]:
+    """Schedule idempotent deletion of a memory and its passages, embeddings, and files."""
     await service.delete_memory(actor, memory_id)
     return {"status": "deleting"}
 
@@ -273,5 +283,6 @@ async def retry_memory(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
+    """Re-enqueue background processing for a memory in `failed` status."""
     memory = await service.retry_memory(actor, memory_id)
     return MemoryResponse.from_domain(memory, include_full=True)

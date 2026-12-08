@@ -125,6 +125,7 @@ class AuthApiRepository implements AuthRepository {
     });
   }
 
+  /// Executes a Dio call and translates any [DioException] into a safe [AppFailure].
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {
       return await action();

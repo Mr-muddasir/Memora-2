@@ -16,6 +16,8 @@ from app.domain.models import CareLink
 
 
 class CareLinkRepository(Protocol):
+    """Port for reading and updating care link records."""
+
     async def has_active_link(self, patient_id: UUID, member_id: UUID) -> bool: ...
 
     async def has_open_link(self, patient_id: UUID, member_id: UUID) -> bool: ...
@@ -62,6 +64,7 @@ class PostgresCareLinkRepository:
         self._sessions = session_factory
 
     async def has_active_link(self, patient_id: UUID, member_id: UUID) -> bool:
+        """Return True if an `active` link exists between patient and member."""
         async with self._sessions() as session:
             val = await session.scalar(
                 text(
@@ -74,6 +77,7 @@ class PostgresCareLinkRepository:
         return val is not None
 
     async def has_open_link(self, patient_id: UUID, member_id: UUID) -> bool:
+        """Return True if a `pending` or `active` link already exists."""
         async with self._sessions() as session:
             val = await session.scalar(
                 text(
@@ -86,6 +90,7 @@ class PostgresCareLinkRepository:
         return val is not None
 
     async def count_pending_by_member(self, member_id: UUID) -> int:
+        """Count outbound pending requests sent by `member_id` for spam throttling."""
         async with self._sessions() as session:
             count = await session.scalar(
                 text(
@@ -97,6 +102,7 @@ class PostgresCareLinkRepository:
         return int(count or 0)
 
     async def create(self, link: CareLink) -> None:
+        """Insert a new care link row, raising `ConflictError` on duplicate open links."""
         async with self._sessions() as session:
             try:
                 await session.execute(
@@ -121,6 +127,7 @@ class PostgresCareLinkRepository:
                 raise ConflictError(Messages.LINK_ALREADY_EXISTS) from exc
 
     async def get_by_id(self, link_id: UUID) -> CareLink | None:
+        """Fetch one care link joined with patient and member display names."""
         async with self._sessions() as session:
             row = (
                 (
@@ -141,6 +148,7 @@ class PostgresCareLinkRepository:
         return _row_to_link(row) if row is not None else None
 
     async def list_for_user(self, user_id: UUID) -> list[CareLink]:
+        """List all care links involving `user_id`, newest request first."""
         async with self._sessions() as session:
             rows = (
                 (
@@ -169,6 +177,7 @@ class PostgresCareLinkRepository:
         responded_at: datetime | None = None,
         ended_at: datetime | None = None,
     ) -> None:
+        """Persist a validated state transition and optional response/end timestamps."""
         async with self._sessions() as session:
             await session.execute(
                 text(
@@ -187,6 +196,7 @@ class PostgresCareLinkRepository:
             await session.commit()
 
     async def end_all_for_user(self, user_id: UUID, ended_at: datetime) -> int:
+        """End all open links for `user_id` during account deletion."""
         async with self._sessions() as session:
             result = await session.execute(
                 text(

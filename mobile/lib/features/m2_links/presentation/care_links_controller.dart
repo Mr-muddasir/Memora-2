@@ -4,10 +4,12 @@ import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 import 'package:memora/features/m2_links/data/care_link_api_repository.dart';
 import 'package:memora/features/m2_links/domain/care_link_models.dart';
 
+/// Riverpod provider for [CareLinkRepository].
 final careLinkRepositoryProvider = Provider<CareLinkRepository>((ref) {
   return CareLinkApiRepository(dio: ref.watch(apiClientProvider));
 });
 
+/// Immutable UI state for the Care Links screen (links list, loading, and banners).
 class CareLinksState {
   const new({
     this.links = const [],
@@ -47,9 +49,11 @@ class CareLinksState {
   }
 }
 
+/// Riverpod controller managing care link loading and state transitions.
 final careLinksControllerProvider =
     NotifierProvider<CareLinksController, CareLinksState>(CareLinksController.new);
 
+/// Notifier driving care link list loading, requests, and accept/decline/end actions.
 class CareLinksController extends Notifier<CareLinksState> {
   @override
   CareLinksState build() => const CareLinksState();

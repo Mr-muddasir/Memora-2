@@ -52,6 +52,7 @@ class WhisperSpeechRecognizer:
         return WhisperModel(self._model_name, device="cpu", compute_type=self._compute_type)
 
     async def transcribe(self, audio_bytes: bytes, *, mime_type: str) -> TranscriptResult:
+        """Transcribe English audio bytes using Whisper under the semaphore and circuit breaker."""
         _ = mime_type
 
         async def _run() -> TranscriptResult:

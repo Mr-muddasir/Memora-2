@@ -6,6 +6,7 @@ import 'package:memora/core/theme/tokens.dart';
 /// Window size classes from DESIGN.md §5.1 (based on window width, never device name).
 enum WindowClass { compact, medium, expanded }
 
+/// Computes the [WindowClass] breakpoint for the current screen width.
 WindowClass windowClassOf(BuildContext context) {
   final width = MediaQuery.sizeOf(context).width;
   if (width < 600) return WindowClass.compact;
@@ -13,6 +14,7 @@ WindowClass windowClassOf(BuildContext context) {
   return WindowClass.expanded;
 }
 
+/// Returns standard horizontal page padding for the given [WindowClass].
 double horizontalPaddingFor(WindowClass windowClass) {
   return switch (windowClass) {
     WindowClass.compact => MemoraSpacing.lg,
@@ -72,6 +74,7 @@ class TwoPane extends StatelessWidget {
   }
 }
 
+/// Navigation destination metadata consumed by [AdaptiveScaffold].
 class AdaptiveDestination {
   const new({
     required this.label,

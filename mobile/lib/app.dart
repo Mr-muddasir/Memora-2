@@ -8,6 +8,7 @@ import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/core/theme/app_theme.dart';
 import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 
+/// Root application widget configuring theme, localization, and auth-aware GoRouter.
 class MemoraApp extends ConsumerStatefulWidget {
   const new({super.key});
 

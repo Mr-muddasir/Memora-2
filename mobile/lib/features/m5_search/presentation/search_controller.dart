@@ -4,10 +4,12 @@ import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 import 'package:memora/features/m5_search/data/search_api_repository.dart';
 import 'package:memora/features/m5_search/domain/search_models.dart';
 
+/// Riverpod provider for [SearchRepository].
 final searchRepositoryProvider = Provider<SearchRepository>((ref) {
   return SearchApiRepository(dio: ref.watch(apiClientProvider));
 });
 
+/// Immutable UI state for a search query, loading indicator, and [SearchOutcome].
 class SearchState {
   const new({
     this.query = '',
@@ -38,6 +40,7 @@ class SearchState {
   }
 }
 
+/// Riverpod controller driving text and voice search execution.
 final searchControllerProvider =
     NotifierProvider<SearchController, SearchState>(SearchController.new);
 
@@ -48,6 +51,7 @@ class SearchController extends Notifier<SearchState> {
 
   SearchRepository get _repo => ref.read(searchRepositoryProvider);
 
+  /// Submits [queryText] to the search endpoint and stores the resulting [SearchOutcome].
   Future<void> runSearch(String queryText) async {
     final trimmed = queryText.trim();
     if (trimmed.isEmpty) return;

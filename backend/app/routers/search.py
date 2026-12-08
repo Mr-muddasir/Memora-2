@@ -86,6 +86,8 @@ class ItemSightingResponse(BaseModel):
 
 
 class SearchResponse(BaseModel):
+    """Unified search response covering ranked passages, item sightings, or empty results."""
+
     kind: SearchResultKind
     query: str
     message: str | None = None
@@ -129,6 +131,7 @@ async def search_memories(
     actor: Annotated[Actor, Depends(get_current_actor)],
     service: Annotated[SearchService, Depends(_search_service)],
 ) -> SearchResponse:
+    """Search a Patient's memories by natural-language query or item-location question."""
     outcome = await service.search(actor, query_text=body.text)
     return SearchResponse.from_domain(outcome)
 

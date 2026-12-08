@@ -35,6 +35,7 @@ enum MemoryKind {
       };
 }
 
+/// Full memory record (text note, voice note, photo, transcript, or care note).
 class MemoryItem {
   const new({
     required this.memoryId,
@@ -138,6 +139,7 @@ class MemoryItem {
       };
 }
 
+/// Filter criteria applied when listing a patient's memories.
 class MemoryFilter {
   const new({
     this.kind,
@@ -175,6 +177,7 @@ class MemoryFilter {
   }
 }
 
+/// Cursor-paginated slice of [MemoryItem] records returned by the backend.
 class MemoryPage {
   const new({required this.items, this.nextCursor});
 
@@ -182,6 +185,7 @@ class MemoryPage {
   final String? nextCursor;
 }
 
+/// In-memory representation of a user-selected `.txt` transcript file.
 class PickedTxtFile {
   const new({required this.name, required this.bytes});
   final String name;
@@ -193,6 +197,7 @@ abstract interface class TxtFilePickerService {
   Future<PickedTxtFile?> pickTxtFile();
 }
 
+/// Contract for creating, listing, updating, retrying, and deleting memories.
 abstract interface class MemoryRepository {
   Future<MemoryItem> createTextNote(String text);
 

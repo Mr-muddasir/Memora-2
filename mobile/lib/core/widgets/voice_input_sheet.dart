@@ -11,6 +11,7 @@ import 'package:memora/core/widgets/app_button.dart';
 import 'package:memora/core/widgets/app_text_field.dart';
 import 'package:memora/core/widgets/notice_banner.dart';
 
+/// Callback that sends a recorded audio clip to speech-to-text and returns the recognized text.
 typedef SpeechRecognizerCallback = Future<String> Function(RecordedClip clip);
 
 /// Reusable voice input sheet: record -> transcribe -> show editable text -> confirm
@@ -27,6 +28,7 @@ class VoiceInputSheet extends ConsumerStatefulWidget {
   final SpeechRecognizerCallback onRecognize;
   final int maxSeconds;
 
+  /// Opens [VoiceInputSheet] as a bottom sheet on compact windows or a dialog on larger screens.
   static Future<String?> show(
     BuildContext context, {
     required String title,

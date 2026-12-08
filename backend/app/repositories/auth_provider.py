@@ -42,6 +42,8 @@ class AuthIdentity:
 
 
 class AuthProvider(Protocol):
+    """Port abstracting identity provider operations (Local dev/test vs Supabase)."""
+
     async def register(self, *, email: str, password: str) -> AuthIdentity: ...
 
     async def resend_verification(self, *, email: str) -> None: ...

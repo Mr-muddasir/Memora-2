@@ -33,6 +33,8 @@ class MemoryListQuery:
 
 
 class MemoryRepository(Protocol):
+    """Port for owner-scoped CRUD and cursor-paginated queries on `memories`."""
+
     async def create(self, memory: Memory) -> None: ...
 
     async def get(self, owner_id: UUID, memory_id: UUID) -> Memory | None: ...
@@ -154,6 +156,7 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
         super().__init__(collection)
 
     async def ensure_indexes(self) -> None:
+        """Create owner-scoped compound indexes for timeline listing and type filtering."""
         await self._collection.create_index([("owner_id", 1), ("created_at", DESCENDING)])
         await self._collection.create_index(
             [("owner_id", 1), ("type", 1), ("created_at", DESCENDING)]
@@ -186,6 +189,7 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
     async def list_for_owner(
         self, owner_id: UUID, query: MemoryListQuery
     ) -> tuple[list[Memory], Cursor | None]:
+        """Query `owner_id`'s memories with role, type, date, item, and cursor filters."""
         effective_types = _effective_types(query.allowed_types, query.memory_type)
         if not effective_types:
             return [], None
@@ -236,6 +240,7 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
         error_code: str | None = None,
         transcript: str | None = None,
     ) -> None:
+        """Persist background processing output (`ready` or `failed`) for one memory."""
         fields: dict[str, Any] = {
             "status": status.value,
             "search_text": search_text,
@@ -257,6 +262,7 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
         status: MemoryStatus,
         updated_at: datetime,
     ) -> None:
+        """Save edited text/transcript and reset status to `processing` for re-indexing."""
         fields: dict[str, Any] = {
             "search_text": search_text,
             "status": status.value,
