@@ -31,6 +31,14 @@ class Messages:
     ACCESS_DENIED = "You do not have access to this information."
     NOT_FOUND = "The requested information was not found."
     UNAUTHENTICATED = "Your session has ended. Please log in again."
+    INVALID_CREDENTIALS = "The email address or password is not correct."
+    EMAIL_NOT_VERIFIED = "Please verify your email address before logging in."
+    EMAIL_ALREADY_REGISTERED = "An account with this email address already exists."
+    PASSWORD_RESET_SENT = (
+        "If an account with this email address exists, a password reset link was sent."  # noqa: S105
+    )
+    LINK_REQUEST_SENT = "If this email address belongs to a Patient account, the request was sent."
+    LINK_ALREADY_EXISTS = "A care link request or active link already exists with this patient."
     VALIDATION = "Some of the information entered is not valid. Please check and try again."
     RATE_LIMITED = "Too many requests. Please wait a moment and try again."
     PAYLOAD_TOO_LARGE = "The file or request is too large."
@@ -58,6 +66,11 @@ class ValidationFailedError(DomainError):
 class UnauthenticatedError(DomainError):
     code = ErrorCode.UNAUTHENTICATED
     default_message = Messages.UNAUTHENTICATED
+
+
+class EmailNotVerifiedError(DomainError):
+    code = ErrorCode.EMAIL_NOT_VERIFIED
+    default_message = Messages.EMAIL_NOT_VERIFIED
 
 
 class AccessDeniedError(DomainError):
