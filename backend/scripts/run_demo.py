@@ -27,6 +27,7 @@ _BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
+from app.common.clock import SystemClock  # noqa: E402
 from app.config import AppEnv, AuthProviderName, Settings  # noqa: E402
 from app.domain.enums import Action, LinkStatus, MemoryType, Role  # noqa: E402
 from app.domain.models import Actor, CareLink  # noqa: E402
@@ -139,7 +140,7 @@ async def _seed_demo_data(app: FastAPI) -> None:
 
 
 def create_demo_app() -> FastAPI:
-    app, _, _, _ = build_in_memory_app(_demo_settings())
+    app, _, _, _ = build_in_memory_app(_demo_settings(), clock=SystemClock())
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",

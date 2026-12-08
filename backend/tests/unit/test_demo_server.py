@@ -6,6 +6,7 @@ import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 
+from app.common.clock import SystemClock
 from scripts.run_demo import DEMO_ACCOUNTS, create_demo_app
 
 
@@ -55,3 +56,8 @@ async def test_demo_server_seeds_pre_verified_accounts_and_sample_data() -> None
         assert search.status_code == 200
         assert search.json()["kind"] == "item_answer"
         assert search.json()["latest"]["place_label"] == "kitchen shelf"
+
+
+def test_demo_server_uses_live_system_clock() -> None:
+    app = create_demo_app()
+    assert isinstance(app.state.test_clock, SystemClock)

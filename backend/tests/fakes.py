@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import FastAPI
 
 from app.ai.fakes import FakeSemanticIndex, FakeSpeechRecognizer
-from app.common.clock import FixedClock
+from app.common.clock import Clock, FixedClock
 from app.common.pagination import Cursor
 from app.common.rate_limit import MemoryCounterStore, RateLimit, RateLimiter
 from app.common.security import LocalTokenVerifier
@@ -340,18 +340,19 @@ def build_in_memory_app(
     *,
     max_pending_requests: int = 20,
     storage_dir: Path | None = None,
+    clock: Clock | None = None,
 ) -> tuple[FastAPI, LocalAuthProvider, InMemoryProfileRepository, InMemoryCareLinkRepository]:
     """Assemble the real FastAPI app backed by in-memory repos for fast API tests."""
     cfg = settings.model_copy(update={"max_pending_link_requests": max_pending_requests})
     assert cfg.local_jwt_secret is not None
     secret = cfg.local_jwt_secret.get_secret_value()
-    clock = FixedClock(datetime.now(UTC))
+    resolved_clock: Clock = clock if clock is not None else FixedClock(datetime.now(UTC))
     auth_provider = LocalAuthProvider(
         jwt_secret=secret,
         audience=cfg.jwt_audience,
         access_ttl_s=cfg.access_token_ttl_s,
         refresh_ttl_s=cfg.refresh_token_ttl_s,
-        clock=clock,
+        clock=resolved_clock,
     )
     profiles = InMemoryProfileRepository()
     links = InMemoryCareLinkRepository(profiles)
@@ -386,11 +387,11 @@ def build_in_memory_app(
         item_lookup=item_lookup,
         file_storage=files,
         eager_jobs=True,
-        clock=clock,
+        clock=resolved_clock,
     )
     app.state.test_memories = memories
     app.state.test_passages = passages
     app.state.test_speech = speech_recognizer
     app.state.test_item_lookup = item_lookup
-    app.state.test_clock = clock
+    app.state.test_clock = resolved_clock
     return app, auth_provider, profiles, links
