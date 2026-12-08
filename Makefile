@@ -1,4 +1,4 @@
-.PHONY: backend-check backend-test mobile-check mobile-test svgs up down
+.PHONY: backend-check backend-test mobile-check mobile-test svgs demo up down
 
 backend-check:
 	cd backend && uv run ruff check app tests && uv run ruff format --check app tests && uv run mypy app tests && uv run lint-imports
@@ -14,6 +14,9 @@ mobile-test:
 
 svgs:
 	python tools/build_svg_assets.py
+
+demo:
+	cd backend && uv run python scripts/run_demo.py
 
 up:
 	docker compose up --build
