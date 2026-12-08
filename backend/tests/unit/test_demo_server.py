@@ -16,6 +16,18 @@ async def test_demo_server_seeds_pre_verified_accounts_and_sample_data() -> None
         LifespanManager(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
     ):
+        # Preflight CORS from arbitrary localhost Flutter Web port must succeed
+        preflight = await client.options(
+            "/api/v1/auth/login",
+            headers={
+                "Origin": "http://localhost:55548",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers.get("access-control-allow-origin") == "http://localhost:55548"
+
         tokens_by_role: dict[str, str] = {}
         ids_by_role: dict[str, str] = {}
 

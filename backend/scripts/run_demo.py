@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 # Ensure `backend/` is on sys.path when invoked as `python scripts/run_demo.py`.
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -47,7 +48,7 @@ def _demo_settings() -> Settings:
         app_env=AppEnv.LOCAL,
         log_level="INFO",
         log_hash_salt="demo-local-only-salt-at-least-32-characters",
-        cors_origins=["http://localhost:*", "http://127.0.0.1:*", "*"],
+        cors_origins=[],
         auth_provider=AuthProviderName.LOCAL,
         local_jwt_secret="demo-local-only-jwt-secret-at-least-32-chars",
         database_url="postgresql+asyncpg://memora:memora@localhost:5432/memora",
@@ -139,6 +140,13 @@ async def _seed_demo_data(app: FastAPI) -> None:
 
 def create_demo_app() -> FastAPI:
     app, _, _, _ = build_in_memory_app(_demo_settings())
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+    )
     base_lifespan = app.router.lifespan_context
 
     @asynccontextmanager

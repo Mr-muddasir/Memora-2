@@ -8,10 +8,12 @@ import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/features/m1_auth/data/auth_api_repository.dart';
 import 'package:memora/features/m1_auth/domain/auth_models.dart';
 
-const String apiBaseUrl = String.fromEnvironment(
-  'MEMORA_API_URL',
-  defaultValue: 'http://10.0.2.2:8000',
-);
+const String _envApiBaseUrl = String.fromEnvironment('MEMORA_API_URL');
+
+String get apiBaseUrl {
+  if (_envApiBaseUrl.isNotEmpty) return _envApiBaseUrl;
+  return kIsWeb ? 'http://127.0.0.1:8000' : 'http://10.0.2.2:8000';
+}
 
 final tokenStorageProvider = Provider<TokenStorage>((ref) => SecureTokenStorage());
 
