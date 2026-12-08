@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: uv python install 3.12
+      - run: uv sync --frozen
+      - name: Lint & format check
+        run: |
+          uv run ruff check app tests
+          uv run ruff format --check app tests
+      - name: Type check (strict)
+        run: uv run mypy app tests
+      - name: Layering check
+        run: uv run lint-imports
+      - name: Unit tests & coverage gate
+        run: uv run pytest -m "not integration and not e2e and not eval" --cov=app --cov-fail-under=85
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Analyze
+        run: flutter analyze
+      - name: Unit & widget tests
+        run: flutter test
