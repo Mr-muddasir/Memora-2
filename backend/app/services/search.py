@@ -136,6 +136,8 @@ class SearchService:
         if not cleaned or len(cleaned) > 1000:  # noqa: PLR2004
             raise ValidationFailedError("Enter a search query between 1 and 1000 characters.")
 
+        # Route "where is X?" queries to structured item sightings first, then fall back
+        # to semantic passage search if no photo sighting exists.
         item_match = classify_item_question(cleaned)
         if item_match is not None:
             sightings = await self._items.list_by_key(actor.user_id, item_match.item_key)
@@ -184,6 +186,8 @@ class SearchService:
         )
 
     async def _semantic_search(self, owner_id: UUID, query: str) -> list[RankedMemoryHit]:
+        # Fetch extra passage hits so deduplicating to one best passage per memory
+        # still leaves enough distinct memories for top_k.
         try:
             raw_hits = await self._index.search(
                 owner_id,

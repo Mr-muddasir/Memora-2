@@ -36,6 +36,7 @@ class MemoriesListState {
 
   bool get hasMore => nextCursor != null;
 
+  /// True while any memory is still being transcribed/indexed in the background.
   bool get hasProcessing =>
       items.any((m) => m.status == MemoryProcessingStatus.processing);
 

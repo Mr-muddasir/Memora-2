@@ -113,6 +113,7 @@ class MemoryService:
         )
         memory_id = uuid4()
         key = build_storage_key(self._audio_bucket, actor.user_id, memory_id, validated.extension)
+        # Persist the audio file before enqueueing transcription so failed jobs can be retried.
         await self._files.put(key, audio_bytes, content_type=validated.mime_type)
 
         now = self._clock.now()

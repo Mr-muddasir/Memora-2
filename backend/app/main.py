@@ -91,6 +91,8 @@ def _build_token_verifier(settings: Settings, http: httpx.AsyncClient) -> TokenV
     )
 
 
+# Adapter factories below let the app swap local/fake implementations (for dev &
+# tests) with Supabase, Whisper, and pgvector/MiniLM via environment settings.
 def _build_auth_provider(settings: Settings, http: httpx.AsyncClient, clock: Clock) -> AuthProvider:
     if settings.auth_provider is AuthProviderName.LOCAL:
         assert settings.local_jwt_secret is not None  # noqa: S101
@@ -208,6 +210,7 @@ def create_app(
         try:
             yield
         finally:
+            # Drain in-flight background jobs before closing HTTP/DB connections.
             await scheduler.drain()
             await http_client.aclose()
             if owned_stores is not None:

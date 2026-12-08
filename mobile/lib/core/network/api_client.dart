@@ -70,6 +70,7 @@ class _AuthAndRefreshInterceptor extends Interceptor {
     final alreadyRefreshed = err.requestOptions.extra['refreshed'] == true;
     final isAuthEndpoint = path.contains('/auth/login') || path.contains('/auth/refresh');
 
+    // On 401 from a normal endpoint, refresh tokens once and replay the failed request.
     if (status == 401 && !alreadyRefreshed && !isAuthEndpoint) {
       final refreshed = await _tryRefreshSingleFlight();
       if (refreshed) {
@@ -89,6 +90,7 @@ class _AuthAndRefreshInterceptor extends Interceptor {
     handler.next(err);
   }
 
+  /// Coalesces concurrent 401 refresh attempts into a single `/auth/refresh` call.
   Future<bool> _tryRefreshSingleFlight() async {
     if (_refreshInFlight != null) {
       return await _refreshInFlight!.future;

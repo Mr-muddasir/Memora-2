@@ -41,6 +41,7 @@ class SearchState {
 final searchControllerProvider =
     NotifierProvider<SearchController, SearchState>(SearchController.new);
 
+/// Coordinates voice/text search queries for both item-location answers and ranked memories.
 class SearchController extends Notifier<SearchState> {
   @override
   SearchState build() => const SearchState();

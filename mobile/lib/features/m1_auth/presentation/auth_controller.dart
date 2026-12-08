@@ -8,10 +8,12 @@ import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/features/m1_auth/data/auth_api_repository.dart';
 import 'package:memora/features/m1_auth/domain/auth_models.dart';
 
+// Override at build/run time with `--dart-define=MEMORA_API_URL=...` (e.g. for physical devices).
 const String _envApiBaseUrl = String.fromEnvironment('MEMORA_API_URL');
 
 String get apiBaseUrl {
   if (_envApiBaseUrl.isNotEmpty) return _envApiBaseUrl;
+  // Android emulator maps 10.0.2.2 to the host machine's localhost.
   return kIsWeb ? 'http://127.0.0.1:8000' : 'http://10.0.2.2:8000';
 }
 

@@ -63,6 +63,7 @@ class AuthService:
                 user_id=identity.user_id, name=clean_name, role=role, created_at=now
             )
         except Exception:
+            # Roll back the auth identity so failed profile writes don't leave orphan users.
             await self._auth.delete_user(identity.user_id)
             raise
         _log.info("user_registered", user_hash=hash_user_id(identity.user_id), role=role.value)

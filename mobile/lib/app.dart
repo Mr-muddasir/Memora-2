@@ -27,6 +27,7 @@ class _MemoraAppState extends ConsumerState<MemoraApp> {
   @override
   Widget build(BuildContext context) {
     final sessionListenable = ref.watch(sessionListenableProvider);
+    // Keep one GoRouter instance across widget rebuilds; auth changes notify it via sessionListenable.
     _router ??= createAppRouter(sessionListenable: sessionListenable);
 
     return MaterialApp.router(
