@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -130,13 +129,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           expand: true,
           onPressed: () => context.push(AppRoutes.about),
         ),
-        if (kDebugMode)
-          AppButton(
-            label: 'Design Gallery (Debug)',
-            variant: AppButtonVariant.text,
-            expand: true,
-            onPressed: () => context.push(AppRoutes.gallery),
-          ),
       ],
     );
 
