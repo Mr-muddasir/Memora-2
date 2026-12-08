@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <title>A shielded document showing records stay grounded and protected</title>
+  <ellipse cx="120" cy="154" rx="92" ry="14" fill="#232C29"/>
+  <rect x="54" y="54" width="84" height="86" rx="10" fill="#1A211F" stroke="#EAF0EC" stroke-width="3"/>
+  <line x1="72" y1="76" x2="120" y2="76" stroke="#6B7873" stroke-width="3" stroke-linecap="round"/>
+  <line x1="72" y1="92" x2="112" y2="92" stroke="#6B7873" stroke-width="3" stroke-linecap="round"/>
+  <line x1="72" y1="108" x2="104" y2="108" stroke="#6B7873" stroke-width="3" stroke-linecap="round"/>
+  <path d="M156 58l30 11v24c0 17-13 29-30 35-17-6-30-18-30-35V69l30-11Z" fill="#1F3A35" stroke="#7FD1BF" stroke-width="3" stroke-linejoin="round"/>
+  <polyline points="144,93 153,102 169,85" stroke="#7FD1BF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

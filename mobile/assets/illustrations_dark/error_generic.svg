@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <title>A steady rounded card with a calm notice mark</title>
+  <ellipse cx="120" cy="154" rx="92" ry="14" fill="#232C29"/>
+  <rect x="64" y="48" width="112" height="90" rx="16" fill="#1A211F" stroke="#EAF0EC" stroke-width="3"/>
+  <circle cx="120" cy="86" r="22" fill="#1F3A35" stroke="#FFB4AB" stroke-width="3"/>
+  <line x1="120" y1="75" x2="120" y2="89" stroke="#FFB4AB" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="120" cy="97" r="2.5" fill="#FFB4AB"/>
+  <line x1="92" y1="122" x2="148" y2="122" stroke="#6B7873" stroke-width="3" stroke-linecap="round"/>
+</svg>

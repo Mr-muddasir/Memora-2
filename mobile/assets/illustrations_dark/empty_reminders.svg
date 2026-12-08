@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <title>A calm bell resting above a neat schedule card</title>
+  <ellipse cx="120" cy="154" rx="92" ry="14" fill="#232C29"/>
+  <rect x="62" y="90" width="116" height="50" rx="10" fill="#1A211F" stroke="#EAF0EC" stroke-width="3"/>
+  <line x1="82" y1="110" x2="158" y2="110" stroke="#6B7873" stroke-width="3" stroke-linecap="round"/>
+  <line x1="82" y1="124" x2="134" y2="124" stroke="#6B7873" stroke-width="3" stroke-linecap="round"/>
+  <path d="M142 82H98l6-10V58a16 16 0 0 1 32 0v14l6 10Z" fill="#E3B65A" stroke="#EAF0EC" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="120" cy="86" r="5" fill="#E09A78" stroke="#EAF0EC" stroke-width="2.5"/>
+</svg>

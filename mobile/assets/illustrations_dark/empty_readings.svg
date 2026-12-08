@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <title>A clean notebook page ready for blood pressure and blood sugar readings</title>
+  <ellipse cx="120" cy="154" rx="92" ry="14" fill="#232C29"/>
+  <rect x="64" y="42" width="112" height="100" rx="12" fill="#1A211F" stroke="#EAF0EC" stroke-width="3"/>
+  <rect x="80" y="60" width="80" height="22" rx="6" fill="#1F3A35" stroke="#EAF0EC" stroke-width="2.5"/>
+  <polyline points="88,71 102,71 108,65 116,77 124,71 152,71" stroke="#7FD1BF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="84" y1="102" x2="156" y2="102" stroke="#6B7873" stroke-width="3" stroke-linecap="round"/>
+  <line x1="84" y1="118" x2="136" y2="118" stroke="#6B7873" stroke-width="3" stroke-linecap="round"/>
+</svg>

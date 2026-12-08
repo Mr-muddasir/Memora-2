@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none">
+  <title>Two gentle circles representing a patient and a linked care partner</title>
+  <ellipse cx="120" cy="154" rx="92" ry="14" fill="#F0E9DC"/>
+  <circle cx="84" cy="90" r="28" fill="#D6EBE4" stroke="#1E2A28" stroke-width="3"/>
+  <circle cx="156" cy="90" r="28" fill="#FFFDF8" stroke="#1E2A28" stroke-width="3"/>
+  <circle cx="84" cy="83" r="8" fill="#17594F"/>
+  <path d="M70 105a14 14 0 0 1 28 0" stroke="#17594F" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="156" cy="83" r="8" fill="#A8532F"/>
+  <path d="M142 105a14 14 0 0 1 28 0" stroke="#A8532F" stroke-width="3" stroke-linecap="round"/>
+  <line x1="112" y1="90" x2="128" y2="90" stroke="#E3A93B" stroke-width="4" stroke-linecap="round"/>
+</svg>
