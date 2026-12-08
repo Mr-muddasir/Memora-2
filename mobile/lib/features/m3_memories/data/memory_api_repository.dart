@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:memora/core/device/audio_services.dart';
 import 'package:memora/core/errors/app_failure.dart';
 import 'package:memora/features/m3_memories/domain/memory_models.dart';
 
@@ -31,6 +34,36 @@ class MemoryApiRepository implements MemoryRepository {
         data: {'text': text},
       );
       return MemoryItem.fromJson(res.data!);
+    });
+  }
+
+  @override
+  Future<MemoryItem> createVoiceNote(RecordedClip clip) {
+    return _guard(() async {
+      final form = FormData.fromMap({
+        'file': MultipartFile.fromBytes(
+          clip.bytes,
+          filename: clip.fileName,
+          contentType: DioMediaType('audio', 'mp4'),
+        ),
+        'duration_s': clip.durationSeconds.toStringAsFixed(2),
+      });
+      final res = await dio.post<Map<String, Object?>>(
+        '/api/v1/memories/voice',
+        data: form,
+      );
+      return MemoryItem.fromJson(res.data!);
+    });
+  }
+
+  @override
+  Future<Uint8List> fetchVoiceAudio(String memoryId) {
+    return _guard(() async {
+      final res = await dio.get<List<int>>(
+        '/api/v1/memories/$memoryId/audio',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(res.data ?? const []);
     });
   }
 

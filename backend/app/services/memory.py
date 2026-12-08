@@ -7,13 +7,15 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from app.ai.interfaces import SemanticIndex
+from app.ai.interfaces import SemanticIndex, SpeechRecognizer
 from app.common.clock import Clock
 from app.common.logging import get_logger, hash_user_id
 from app.common.pagination import Cursor, Page
+from app.domain.audio_validation import validate_audio_bytes
 from app.domain.enums import Action, MemoryStatus, MemoryType, Role
 from app.domain.errors import (
     AccessDeniedError,
+    NoSpeechRecognizedError,
     NotFoundError,
     PayloadTooLargeError,
     UnsupportedMediaError,
@@ -22,7 +24,7 @@ from app.domain.errors import (
 from app.domain.memory_state import require_retryable
 from app.domain.models import Actor, Memory, TextPassage
 from app.domain.passage_splitter import normalize_text, split_into_passages
-from app.repositories.files import FileStorage
+from app.repositories.files import FileStorage, build_storage_key
 from app.repositories.memory import MemoryListQuery, MemoryRepository
 from app.repositories.passage import PassageRepository
 from app.repositories.user import ProfileRepository
@@ -54,6 +56,9 @@ class MemoryService:
         access: AccessService,
         scheduler: MemoryJobScheduler,
         clock: Clock,
+        speech_recognizer: SpeechRecognizer | None = None,
+        audio_bucket: str = "memora-audio",
+        max_voice_seconds: int = 300,
         max_transcript_chars: int = 100_000,
         max_transcript_file_bytes: int = 1024 * 1024,
         default_page_size: int = 20,
@@ -63,11 +68,14 @@ class MemoryService:
         self._memories = memories
         self._passages = passages
         self._index = semantic_index
+        self._speech = speech_recognizer
         self._files = files
         self._profiles = profiles
         self._access = access
         self._scheduler = scheduler
         self._clock = clock
+        self._audio_bucket = audio_bucket
+        self._max_voice_seconds = max_voice_seconds
         self._max_transcript_chars = max_transcript_chars
         self._max_transcript_file_bytes = max_transcript_file_bytes
         self._default_page_size = default_page_size
@@ -86,6 +94,57 @@ class MemoryService:
             memory_type=MemoryType.TEXT_NOTE,
             text=clean,
         )
+
+    async def create_voice_note(
+        self,
+        actor: Actor,
+        *,
+        audio_bytes: bytes,
+        declared_duration_s: float | None = None,
+    ) -> Memory:
+        """Patient saves a voice note: keep audio first, transcribe in job (FR-M3-03..06)."""
+        await self._access.require(
+            actor, actor.user_id, MemoryType.VOICE_NOTE.data_type, Action.CREATE
+        )
+        validated = validate_audio_bytes(
+            audio_bytes,
+            max_seconds=self._max_voice_seconds,
+            declared_duration_s=declared_duration_s,
+        )
+        memory_id = uuid4()
+        key = build_storage_key(self._audio_bucket, actor.user_id, memory_id, validated.extension)
+        await self._files.put(key, audio_bytes, content_type=validated.mime_type)
+
+        now = self._clock.now()
+        memory = Memory(
+            memory_id=memory_id,
+            owner_id=actor.user_id,
+            author_id=actor.user_id,
+            author_role=actor.role,
+            memory_type=MemoryType.VOICE_NOTE,
+            status=MemoryStatus.PROCESSING,
+            created_at=now,
+            updated_at=now,
+            audio_ref=key,
+            duration_s=declared_duration_s,
+        )
+        await self._memories.create(memory)
+        _log.info(
+            "voice_memory_created",
+            memory_id=str(memory_id),
+            owner_hash=hash_user_id(actor.user_id),
+        )
+        await self._scheduler.schedule_process(actor.user_id, memory_id)
+        return (await self._hydrate_authors([memory]))[0]
+
+    async def get_voice_audio(self, actor: Actor, memory_id: UUID) -> tuple[bytes, str]:
+        """Stream original audio of a saved voice note to its Patient owner (FR-M3-06)."""
+        memory = await self._load_authorized(actor, memory_id, Action.VIEW)
+        if memory.memory_type is not MemoryType.VOICE_NOTE or not memory.audio_ref:
+            raise NotFoundError()
+        audio_bytes = await self._files.get(memory.audio_ref)
+        validated = validate_audio_bytes(audio_bytes, max_seconds=self._max_voice_seconds)
+        return audio_bytes, validated.mime_type
 
     async def create_transcript(
         self, actor: Actor, *, patient_id: UUID | None, text: str
@@ -170,10 +229,26 @@ class MemoryService:
         return (await self._hydrate_authors([memory]))[0]
 
     async def process_memory(self, owner_id: UUID, memory_id: UUID) -> None:
-        """Idempotent background pipeline: split passages -> index -> Ready | Failed (PRD §5.4)."""
+        """Idempotent pipeline: (transcribe voice) -> split passages -> index -> Ready | Failed."""
         memory = await self._memories.get(owner_id, memory_id)
         if memory is None:
             return
+
+        new_transcript: str | None = None
+        if memory.memory_type is MemoryType.VOICE_NOTE and not memory.transcript:
+            ok, transcript_or_err = await self._transcribe_voice_memory(memory)
+            if not ok:
+                await self._memories.update_processing_result(
+                    owner_id,
+                    memory_id,
+                    status=MemoryStatus.FAILED,
+                    search_text="",
+                    updated_at=self._clock.now(),
+                    error_code=transcript_or_err,
+                )
+                return
+            new_transcript = transcript_or_err
+            memory = replace(memory, transcript=new_transcript, search_text=new_transcript)
 
         searchable = self._build_search_text(memory)
         passage_strings = split_into_passages(
@@ -213,6 +288,7 @@ class MemoryService:
                 search_text=searchable,
                 updated_at=now,
                 error_code=None,
+                transcript=new_transcript,
             )
             _log.info("memory_processed", memory_id=str(memory_id), passages=len(passages))
         else:
@@ -223,12 +299,37 @@ class MemoryService:
                 search_text=searchable,
                 updated_at=now,
                 error_code="PROCESSING_FAILED",
+                transcript=new_transcript,
             )
             _log.warning(
                 "memory_processing_failed",
                 memory_id=str(memory_id),
                 error_type=type(last_err).__name__,
             )
+
+    async def _transcribe_voice_memory(self, memory: Memory) -> tuple[bool, str]:
+        """Transcribe saved audio with retries; returns `(True, text)` or `(False, error_code)`."""
+        if not memory.audio_ref or self._speech is None:
+            return False, "SPEECH_UNAVAILABLE"
+        audio_bytes = await self._files.get(memory.audio_ref)
+        validated = validate_audio_bytes(audio_bytes, max_seconds=self._max_voice_seconds)
+        for _attempt in range(1, _MAX_PIPELINE_ATTEMPTS + 1):
+            try:
+                res = await self._speech.transcribe(audio_bytes, mime_type=validated.mime_type)
+                clean = normalize_text(res.text)
+                if not clean:
+                    return False, "NO_SPEECH"
+            except NoSpeechRecognizedError:
+                return False, "NO_SPEECH"
+            except Exception as exc:  # noqa: BLE001
+                _log.warning(
+                    "voice_transcription_attempt_failed",
+                    memory_id=str(memory.memory_id),
+                    error_type=type(exc).__name__,
+                )
+            else:
+                return True, clean
+        return False, "TRANSCRIPTION_FAILED"
 
     async def list_patient_memories(
         self,

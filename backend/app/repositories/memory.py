@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -36,6 +36,10 @@ class MemoryRepository(Protocol):
     async def create(self, memory: Memory) -> None: ...
 
     async def get(self, owner_id: UUID, memory_id: UUID) -> Memory | None: ...
+
+    async def get_many(
+        self, owner_id: UUID, memory_ids: Collection[UUID]
+    ) -> dict[UUID, Memory]: ...
 
     async def find_by_id_unscoped_owner(self, memory_id: UUID) -> UUID | None:
         """Look up ONLY `owner_id` for a `memory_id` so `AccessService` can run first.
@@ -161,6 +165,17 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
     async def get(self, owner_id: UUID, memory_id: UUID) -> Memory | None:
         doc = await self._find_one(owner_id, memory_id)
         return _doc_to_memory(doc) if doc is not None else None
+
+    async def get_many(self, owner_id: UUID, memory_ids: Collection[UUID]) -> dict[UUID, Memory]:
+        if not memory_ids:
+            return {}
+        ids = [str(mid) for mid in set(memory_ids)]
+        docs = await self._find_many(
+            owner_id,
+            {"_id": {"$in": ids}},
+            limit=len(ids),
+        )
+        return {m.memory_id: m for d in docs for m in (_doc_to_memory(d),)}
 
     async def find_by_id_unscoped_owner(self, memory_id: UUID) -> UUID | None:
         doc = await self._collection.find_one({"_id": str(memory_id)}, projection={"owner_id": 1})

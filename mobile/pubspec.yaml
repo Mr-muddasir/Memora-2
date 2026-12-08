@@ -19,7 +19,10 @@ dependencies:
   flutter_svg: ^2.5.1
   go_router: ^18.2.0
   intl: ^0.20.3
+  just_audio: ^0.10.6
   material_ui: ^1.1.0
+  path_provider: ^2.1.6
+  record: ^7.2.0
   vector_graphics: ^1.3.2
 dev_dependencies:
   flutter_test:

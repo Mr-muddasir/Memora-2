@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -18,6 +18,10 @@ class PassageRepository(Protocol):
     ) -> None: ...
 
     async def list_for_memory(self, owner_id: UUID, memory_id: UUID) -> list[TextPassage]: ...
+
+    async def get_many(
+        self, owner_id: UUID, passage_ids: Collection[UUID]
+    ) -> dict[UUID, TextPassage]: ...
 
     async def delete_for_memory(self, owner_id: UUID, memory_id: UUID) -> int: ...
 
@@ -69,6 +73,19 @@ class MongoPassageRepository(OwnerScopedMongoRepository):
             limit=1000,
         )
         return [_doc_to_passage(d) for d in docs]
+
+    async def get_many(
+        self, owner_id: UUID, passage_ids: Collection[UUID]
+    ) -> dict[UUID, TextPassage]:
+        if not passage_ids:
+            return {}
+        ids = [str(pid) for pid in set(passage_ids)]
+        docs = await self._find_many(
+            owner_id,
+            {"_id": {"$in": ids}},
+            limit=len(ids),
+        )
+        return {p.passage_id: p for d in docs for p in (_doc_to_passage(d),)}
 
     async def delete_for_memory(self, owner_id: UUID, memory_id: UUID) -> int:
         res = await self._collection.delete_many(

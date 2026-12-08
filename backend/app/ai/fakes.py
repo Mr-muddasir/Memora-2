@@ -17,25 +17,79 @@ from app.ai.interfaces import (
     PassageHit,
     TranscriptResult,
 )
+from app.domain.errors import NoSpeechRecognizedError
 from app.domain.models import TextPassage
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "at",
+        "can",
+        "did",
+        "do",
+        "for",
+        "from",
+        "have",
+        "how",
+        "i",
+        "in",
+        "is",
+        "it",
+        "me",
+        "my",
+        "of",
+        "on",
+        "or",
+        "put",
+        "the",
+        "to",
+        "was",
+        "were",
+        "what",
+        "when",
+        "where",
+        "who",
+        "with",
+    }
+)
+
+
+_MIN_IES_LEN = 5
+_MIN_PLURAL_LEN = 4
+
+
+def _stem(word: str) -> str:
+    if word.endswith("ies") and len(word) >= _MIN_IES_LEN:
+        return word[:-3] + "y"
+    if word.endswith("s") and not word.endswith("ss") and len(word) >= _MIN_PLURAL_LEN:
+        return word[:-1]
+    return word
 
 
 def _tokens(text: str) -> frozenset[str]:
-    return frozenset(_WORD_RE.findall(text.lower()))
+    raw = [_stem(w) for w in _WORD_RE.findall(text.lower()) if w not in _STOPWORDS]
+    if raw:
+        return frozenset(raw)
+    return frozenset(_stem(w) for w in _WORD_RE.findall(text.lower()))
 
 
 class FakeSpeechRecognizer:
     def __init__(self, default_text: str = "Sample recognized English speech.") -> None:
         self.default_text = default_text
         self.should_fail = False
+        self.no_speech = False
         self.calls = 0
 
     async def transcribe(self, audio_bytes: bytes, *, mime_type: str) -> TranscriptResult:
         self.calls += 1
         if self.should_fail or not audio_bytes:
             raise RuntimeError("speech_failed")
+        if self.no_speech or not self.default_text.strip():
+            raise NoSpeechRecognizedError()
         _ = mime_type
         return TranscriptResult(text=self.default_text, duration_s=2.5)
 

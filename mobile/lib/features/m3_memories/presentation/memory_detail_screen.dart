@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:memora/core/device/audio_services.dart';
 import 'package:memora/core/errors/app_failure.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/layout/window_class.dart';
 import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/core/theme/tokens.dart';
 import 'package:memora/core/widgets/app_button.dart';
+import 'package:memora/core/widgets/notice_banner.dart';
 import 'package:memora/core/widgets/states.dart';
 import 'package:memora/core/widgets/status_chip.dart';
 import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
@@ -16,7 +18,7 @@ import 'package:memora/features/m3_memories/domain/memory_models.dart';
 import 'package:memora/features/m3_memories/presentation/memories_controller.dart';
 import 'package:memora/features/m3_memories/presentation/memory_editors.dart';
 
-/// S-13 Memory Detail screen (FR-M10-08, FR-M10-09, FR-M3-18..23).
+/// S-13 Memory Detail screen (FR-M10-08, FR-M10-09, FR-M3-06, FR-M3-18..23, FR-M4-04/05).
 class MemoryDetailScreen extends StatelessWidget {
   const new({required this.memoryId, super.key});
 
@@ -53,13 +55,21 @@ class MemoryDetailPane extends ConsumerStatefulWidget {
 }
 
 class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
+  late final AudioPlayerService _player =
+      ref.read(audioPlayerFactoryProvider)();
+  StreamSubscription<bool>? _playSub;
   MemoryItem? _memory;
   AppFailure? _error;
   bool _loading = true;
+  bool _playingAudio = false;
+  bool _loadingAudio = false;
 
   @override
   void initState() {
     super.initState();
+    _playSub = _player.isPlayingStream.listen((playing) {
+      if (mounted) setState(() => _playingAudio = playing);
+    });
     unawaited(_fetch());
   }
 
@@ -67,8 +77,16 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
   void didUpdateWidget(covariant MemoryDetailPane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.memoryId != widget.memoryId) {
+      unawaited(_player.stop());
       unawaited(_fetch());
     }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_playSub?.cancel());
+    unawaited(_player.dispose());
+    super.dispose();
   }
 
   Future<void> _fetch() async {
@@ -94,11 +112,39 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
     }
   }
 
+  Future<void> _toggleAudioPlayback(MemoryItem item) async {
+    if (_playingAudio) {
+      await _player.stop();
+      return;
+    }
+    setState(() => _loadingAudio = true);
+    try {
+      final bytes = await ref
+          .read(memoryRepositoryProvider)
+          .fetchVoiceAudio(item.memoryId);
+      await _player.playBytes(bytes);
+    } on AppFailure catch (failure) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(failure.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingAudio = false);
+    }
+  }
+
   Future<void> _edit(MemoryItem item) async {
     MemoryItem? updated;
     if (item.kind == MemoryKind.textNote) {
       updated = await Navigator.of(context).push<MemoryItem>(
         MaterialPageRoute(builder: (_) => TextNoteEditorScreen(existing: item)),
+      );
+    } else if (item.kind == MemoryKind.voiceNote) {
+      updated = await Navigator.of(context).push<MemoryItem>(
+        MaterialPageRoute(
+          builder: (_) => VoiceTranscriptEditorScreen(existing: item),
+        ),
       );
     } else if (item.kind == MemoryKind.careNote) {
       updated = await Navigator.of(context).push<MemoryItem>(
@@ -132,6 +178,7 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
           'This will permanently delete the record and its search index entries.',
     );
     if (!confirmed || !mounted) return;
+    await _player.stop();
     final ok = await ref
         .read(patientMemoriesControllerProvider.notifier)
         .deleteMemory(item.memoryId);
@@ -221,11 +268,37 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
                     status: item.status,
                     onRetry: canRetry ? () => _retry(item) : null,
                   ),
+                  if (item.errorCode == 'NO_SPEECH') ...[
+                    const SizedBox(height: MemoraSpacing.sm),
+                    const NoticeBanner(
+                      text:
+                          'No speech was recognized in this recording. You can play the audio, retry, or edit the transcript by hand.',
+                      variant: NoticeBannerVariant.disclaimer,
+                    ),
+                  ],
+                  if (item.hasAudio) ...[
+                    const SizedBox(height: MemoraSpacing.lg),
+                    AppButton(
+                      label: _loadingAudio
+                          ? 'Loading audio...'
+                          : (_playingAudio ? 'Stop audio' : 'Play voice recording'),
+                      variant: AppButtonVariant.secondary,
+                      icon: _playingAudio ? AppIconName.stop : AppIconName.play,
+                      expand: true,
+                      onPressed:
+                          _loadingAudio ? null : () => _toggleAudioPlayback(item),
+                    ),
+                  ],
                   const SizedBox(height: MemoraSpacing.lg),
                   Divider(color: c.surfaceAlt),
                   const SizedBox(height: MemoraSpacing.lg),
+                  if (item.kind == MemoryKind.voiceNote)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: MemoraSpacing.xs),
+                      child: Text('Transcript', style: context.textStyles.labelLarge),
+                    ),
                   SelectableText(
-                    fullBody.isEmpty ? 'No text content.' : fullBody,
+                    fullBody.isEmpty ? 'No text content yet.' : fullBody,
                     style: context.textStyles.bodyLarge,
                   ),
                 ],
@@ -239,7 +312,9 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
                 children: [
                   if (canEdit)
                     AppButton(
-                      label: 'Edit',
+                      label: item.kind == MemoryKind.voiceNote
+                          ? 'Edit transcript'
+                          : 'Edit',
                       variant: AppButtonVariant.secondary,
                       icon: AppIconName.edit,
                       onPressed: () => _edit(item),

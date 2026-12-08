@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:memora/core/device/audio_services.dart';
 import 'package:memora/core/errors/app_failure.dart';
 import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/core/widgets/status_chip.dart';
@@ -133,6 +134,10 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
 
   Future<MemoryItem?> createTextNote(String text) {
     return _createAndPrepend(() => _repo.createTextNote(text));
+  }
+
+  Future<MemoryItem?> createVoiceNote(RecordedClip clip) {
+    return _createAndPrepend(() => _repo.createVoiceNote(clip));
   }
 
   Future<MemoryItem?> createTranscript({

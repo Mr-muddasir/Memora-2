@@ -8,9 +8,13 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.fakes import FakeSemanticIndex
-from app.ai.interfaces import SemanticIndex
+from app.ai.adapters.minilm_pgvector import MiniLmPgvectorSemanticIndex
+from app.ai.adapters.whisper_speech import WhisperSpeechRecognizer
+from app.ai.circuit_breaker import CircuitBreaker
+from app.ai.fakes import FakeSemanticIndex, FakeSpeechRecognizer
+from app.ai.interfaces import SemanticIndex, SpeechRecognizer
 from app.common.clock import Clock, SystemClock
 from app.common.errors import register_error_handlers
 from app.common.logging import configure_logging, get_logger
@@ -21,7 +25,14 @@ from app.common.middleware import (
 )
 from app.common.rate_limit import RateLimit, RateLimiter, RedisCounterStore
 from app.common.security import JwksTokenVerifier, LocalTokenVerifier, TokenVerifier
-from app.config import AuthProviderName, Settings, StorageAdapterName, get_settings
+from app.config import (
+    AuthProviderName,
+    EmbedAdapterName,
+    Settings,
+    SpeechAdapterName,
+    StorageAdapterName,
+    get_settings,
+)
 from app.jobs.delete_user import UserDeletionRunner
 from app.jobs.in_process import InProcessMemoryJobScheduler
 from app.repositories.auth_provider import (
@@ -41,10 +52,13 @@ from app.routers.health import router as health_router
 from app.routers.links import router as links_router
 from app.routers.memories import router as memories_router
 from app.routers.profile import router as profile_router
+from app.routers.search import router as search_router
 from app.services.access import AccessService
 from app.services.auth import AuthService
 from app.services.care_link import CareLinkService
 from app.services.memory import MemoryService
+from app.services.search import ItemSightingLookup, SearchService
+from app.services.speech import SpeechService
 
 _log = get_logger(__name__)
 API_V1_PREFIX = "/api/v1"
@@ -109,6 +123,34 @@ def _build_file_storage(settings: Settings, http: httpx.AsyncClient) -> FileStor
     )
 
 
+def _build_speech_recognizer(settings: Settings) -> SpeechRecognizer:
+    if settings.speech_adapter is SpeechAdapterName.FAKE:
+        return FakeSpeechRecognizer()
+    return WhisperSpeechRecognizer(
+        model_name=settings.speech_model,
+        compute_type=settings.speech_compute,
+        breaker=CircuitBreaker(
+            failure_threshold=settings.ai_circuit_failures,
+            reset_timeout_s=float(settings.ai_circuit_reset_s),
+        ),
+    )
+
+
+def _build_semantic_index(
+    settings: Settings, session_factory: async_sessionmaker[AsyncSession]
+) -> SemanticIndex:
+    if settings.embed_adapter is EmbedAdapterName.FAKE:
+        return FakeSemanticIndex()
+    return MiniLmPgvectorSemanticIndex(
+        session_factory=session_factory,
+        model_name=settings.embed_model,
+        breaker=CircuitBreaker(
+            failure_threshold=settings.ai_circuit_failures,
+            reset_timeout_s=float(settings.ai_circuit_reset_s),
+        ),
+    )
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -122,15 +164,13 @@ def create_app(
     memories: MemoryRepository | None = None,
     passages: PassageRepository | None = None,
     semantic_index: SemanticIndex | None = None,
+    speech_recognizer: SpeechRecognizer | None = None,
+    item_lookup: ItemSightingLookup | None = None,
     file_storage: FileStorage | None = None,
     eager_jobs: bool = False,
     clock: Clock | None = None,
 ) -> FastAPI:
-    """Create and configure the FastAPI application.
-
-    Optional overrides let tests supply in-memory or fake dependencies without
-    monkeypatching module globals.
-    """
+    """Create and configure the FastAPI application."""
     cfg = settings or get_settings()
     configure_logging(cfg.log_level, cfg.log_hash_salt.get_secret_value())
     parsed_limits = _build_rate_limits(cfg)
@@ -143,72 +183,26 @@ def create_app(
         active_stores = stores or owned_stores
         assert active_stores is not None  # noqa: S101
 
-        active_auth = auth_provider or _build_auth_provider(cfg, http_client, active_clock)
-        active_profiles = profiles or PostgresProfileRepository(active_stores.pg_session_factory)
-        active_links = care_links or PostgresCareLinkRepository(active_stores.pg_session_factory)
-        active_memories = memories or MongoMemoryRepository(active_stores.mongo_db["memories"])
-        active_passages = passages or MongoPassageRepository(
-            active_stores.mongo_db["text_passages"]
-        )
-        # Phase 3 swaps in the MiniLM + pgvector adapter when EMBED_ADAPTER=minilm.
-        active_index = semantic_index or FakeSemanticIndex()
-        active_files = file_storage or _build_file_storage(cfg, http_client)
-
-        access_service = AccessService(active_links)
-        scheduler = InProcessMemoryJobScheduler(eager=eager_jobs)
-        memory_service = MemoryService(
-            memories=active_memories,
-            passages=active_passages,
-            semantic_index=active_index,
-            files=active_files,
-            profiles=active_profiles,
-            access=access_service,
-            scheduler=scheduler,
+        scheduler = _wire_app_state(
+            app,
+            cfg=cfg,
+            stores=active_stores,
+            http_client=http_client,
+            parsed_limits=parsed_limits,
             clock=active_clock,
-            max_transcript_chars=cfg.max_transcript_chars,
-            max_transcript_file_bytes=cfg.max_transcript_file_mb * 1024 * 1024,
-            default_page_size=cfg.page_size,
-            passage_words=cfg.passage_words,
-            passage_overlap=cfg.passage_overlap,
-        )
-        scheduler.bind(
-            process_fn=memory_service.process_memory,
-            delete_fn=memory_service.execute_delete_memory,
-        )
-        deleter = UserDeletionRunner(
-            auth=active_auth,
-            profiles=active_profiles,
-            links=active_links,
-            clock=active_clock,
-            cleanup_hooks=(memory_service.cleanup_owner_data,),
-        )
-
-        app.state.settings = cfg
-        app.state.stores = active_stores
-        app.state.readiness_checker = readiness_checker or active_stores
-        app.state.token_verifier = token_verifier or _build_token_verifier(cfg, http_client)
-        app.state.rate_limiter = rate_limiter or RateLimiter(
-            RedisCounterStore(active_stores.redis), parsed_limits
-        )
-        app.state.profiles = active_profiles
-        app.state.care_links = active_links
-        app.state.access_service = access_service
-        app.state.memory_service = memory_service
-        app.state.semantic_index = active_index
-        app.state.job_scheduler = scheduler
-        app.state.auth_service = AuthService(
-            auth=active_auth,
-            profiles=active_profiles,
-            deleter=deleter,
-            clock=active_clock,
-            min_password_length=cfg.min_password_length,
-        )
-        app.state.care_link_service = CareLinkService(
-            links=active_links,
-            profiles=active_profiles,
-            auth=active_auth,
-            clock=active_clock,
-            max_pending_requests=cfg.max_pending_link_requests,
+            readiness_checker=readiness_checker,
+            token_verifier=token_verifier,
+            rate_limiter=rate_limiter,
+            auth_provider=auth_provider,
+            profiles=profiles,
+            care_links=care_links,
+            memories=memories,
+            passages=passages,
+            semantic_index=semantic_index,
+            speech_recognizer=speech_recognizer,
+            item_lookup=item_lookup,
+            file_storage=file_storage,
+            eager_jobs=eager_jobs,
         )
         _log.info("app_started", env=cfg.app_env.value)
         try:
@@ -234,6 +228,112 @@ def create_app(
     return app
 
 
+def _wire_app_state(
+    app: FastAPI,
+    *,
+    cfg: Settings,
+    stores: DataStores,
+    http_client: httpx.AsyncClient,
+    parsed_limits: dict[str, RateLimit],
+    clock: Clock,
+    readiness_checker: ReadinessChecker | None,
+    token_verifier: TokenVerifier | None,
+    rate_limiter: RateLimiter | None,
+    auth_provider: AuthProvider | None,
+    profiles: ProfileRepository | None,
+    care_links: CareLinkRepository | None,
+    memories: MemoryRepository | None,
+    passages: PassageRepository | None,
+    semantic_index: SemanticIndex | None,
+    speech_recognizer: SpeechRecognizer | None,
+    item_lookup: ItemSightingLookup | None,
+    file_storage: FileStorage | None,
+    eager_jobs: bool,
+) -> InProcessMemoryJobScheduler:
+    active_auth = auth_provider or _build_auth_provider(cfg, http_client, clock)
+    active_profiles = profiles or PostgresProfileRepository(stores.pg_session_factory)
+    active_links = care_links or PostgresCareLinkRepository(stores.pg_session_factory)
+    active_memories = memories or MongoMemoryRepository(stores.mongo_db["memories"])
+    active_passages = passages or MongoPassageRepository(stores.mongo_db["text_passages"])
+    active_index = semantic_index or _build_semantic_index(cfg, stores.pg_session_factory)
+    active_speech = speech_recognizer or _build_speech_recognizer(cfg)
+    active_files = file_storage or _build_file_storage(cfg, http_client)
+
+    access_service = AccessService(active_links)
+    scheduler = InProcessMemoryJobScheduler(eager=eager_jobs)
+    memory_service = MemoryService(
+        memories=active_memories,
+        passages=active_passages,
+        semantic_index=active_index,
+        speech_recognizer=active_speech,
+        files=active_files,
+        profiles=active_profiles,
+        access=access_service,
+        scheduler=scheduler,
+        clock=clock,
+        audio_bucket=cfg.storage_bucket_audio,
+        max_voice_seconds=cfg.max_voice_seconds,
+        max_transcript_chars=cfg.max_transcript_chars,
+        max_transcript_file_bytes=cfg.max_transcript_file_mb * 1024 * 1024,
+        default_page_size=cfg.page_size,
+        passage_words=cfg.passage_words,
+        passage_overlap=cfg.passage_overlap,
+    )
+    scheduler.bind(
+        process_fn=memory_service.process_memory,
+        delete_fn=memory_service.execute_delete_memory,
+    )
+    deleter = UserDeletionRunner(
+        auth=active_auth,
+        profiles=active_profiles,
+        links=active_links,
+        clock=clock,
+        cleanup_hooks=(memory_service.cleanup_owner_data,),
+    )
+
+    app.state.settings = cfg
+    app.state.stores = stores
+    app.state.readiness_checker = readiness_checker or stores
+    app.state.token_verifier = token_verifier or _build_token_verifier(cfg, http_client)
+    app.state.rate_limiter = rate_limiter or RateLimiter(
+        RedisCounterStore(stores.redis), parsed_limits
+    )
+    app.state.profiles = active_profiles
+    app.state.care_links = active_links
+    app.state.access_service = access_service
+    app.state.memory_service = memory_service
+    app.state.speech_recognizer = active_speech
+    app.state.semantic_index = active_index
+    app.state.speech_service = SpeechService(
+        recognizer=active_speech, max_query_seconds=cfg.max_voice_query_seconds
+    )
+    app.state.search_service = SearchService(
+        semantic_index=active_index,
+        memories=active_memories,
+        passages=active_passages,
+        profiles=active_profiles,
+        item_lookup=item_lookup,
+        top_k=cfg.search_top_k,
+        min_relevance=cfg.min_relevance,
+    )
+    app.state.job_scheduler = scheduler
+    app.state.auth_service = AuthService(
+        auth=active_auth,
+        profiles=active_profiles,
+        deleter=deleter,
+        clock=clock,
+        min_password_length=cfg.min_password_length,
+    )
+    app.state.care_link_service = CareLinkService(
+        links=active_links,
+        profiles=active_profiles,
+        auth=active_auth,
+        clock=clock,
+        max_pending_requests=cfg.max_pending_link_requests,
+    )
+    return scheduler
+
+
 def _install_middleware_and_routers(app: FastAPI, cfg: Settings) -> None:
     register_error_handlers(app)
     if cfg.cors_origins:
@@ -254,3 +354,4 @@ def _install_middleware_and_routers(app: FastAPI, cfg: Settings) -> None:
     app.include_router(profile_router, prefix=API_V1_PREFIX)
     app.include_router(links_router, prefix=API_V1_PREFIX)
     app.include_router(memories_router, prefix=API_V1_PREFIX)
+    app.include_router(search_router, prefix=API_V1_PREFIX)

@@ -105,7 +105,6 @@ class _TextNoteEditorScreenState extends ConsumerState<TextNoteEditorScreen> {
 class TranscriptEditorScreen extends ConsumerStatefulWidget {
   const new({super.key, this.patientId});
 
-  /// Provided when a linked Doctor saves a transcript for a patient (FR-M3-13).
   final String? patientId;
 
   @override
@@ -299,6 +298,96 @@ class _CareNoteEditorScreenState extends ConsumerState<CareNoteEditorScreen> {
                   label: 'Care note',
                   controller: _text,
                   hintText: 'Consultation instructions or care notes...',
+                  maxLines: 8,
+                ),
+                const SizedBox(height: MemoraSpacing.xl),
+                AppButton(
+                  label: state.busy ? 'Saving...' : 'Save',
+                  expand: true,
+                  onPressed: state.busy ? null : _save,
+                ),
+                const SizedBox(height: MemoraSpacing.xs),
+                AppButton(
+                  label: 'Cancel',
+                  variant: AppButtonVariant.text,
+                  expand: true,
+                  onPressed: state.busy ? null : () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Voice note transcript editor allowing a Patient to fix a wrong transcription (FR-M3-19).
+class VoiceTranscriptEditorScreen extends ConsumerStatefulWidget {
+  const new({required this.existing, super.key});
+
+  final MemoryItem existing;
+
+  @override
+  ConsumerState<VoiceTranscriptEditorScreen> createState() =>
+      _VoiceTranscriptEditorScreenState();
+}
+
+class _VoiceTranscriptEditorScreenState
+    extends ConsumerState<VoiceTranscriptEditorScreen> {
+  late final TextEditingController _transcript = TextEditingController(
+    text: widget.existing.transcript ?? '',
+  );
+  String? _validationError;
+
+  @override
+  void dispose() {
+    _transcript.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final trimmed = _transcript.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _validationError = 'Enter the transcript text before saving.');
+      return;
+    }
+    setState(() => _validationError = null);
+    final updated = await ref
+        .read(patientMemoriesControllerProvider.notifier)
+        .updateMemory(
+          memoryId: widget.existing.memoryId,
+          transcript: trimmed,
+        );
+    if (updated != null && mounted) {
+      Navigator.of(context).pop(updated);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(patientMemoriesControllerProvider);
+    final pad = horizontalPaddingFor(windowClassOf(context));
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit voice transcript')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(pad),
+          child: ContentWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_validationError != null || state.error != null) ...[
+                  NoticeBanner(
+                    text: _validationError ?? state.error!.message,
+                    variant: NoticeBannerVariant.disclaimer,
+                  ),
+                  const SizedBox(height: MemoraSpacing.md),
+                ],
+                AppTextField(
+                  label: 'Recognized transcript',
+                  controller: _transcript,
                   maxLines: 8,
                 ),
                 const SizedBox(height: MemoraSpacing.xl),

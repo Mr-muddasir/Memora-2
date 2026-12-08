@@ -11,7 +11,7 @@ from uuid import UUID
 
 from fastapi import FastAPI
 
-from app.ai.fakes import FakeSemanticIndex
+from app.ai.fakes import FakeSemanticIndex, FakeSpeechRecognizer
 from app.common.clock import FixedClock
 from app.common.pagination import Cursor
 from app.common.rate_limit import MemoryCounterStore, RateLimit, RateLimiter
@@ -25,6 +25,7 @@ from app.main import create_app
 from app.repositories.auth_provider import LocalAuthProvider
 from app.repositories.files import LocalFileStorage
 from app.repositories.memory import MemoryListQuery
+from app.services.search import ItemSighting
 
 
 class InMemoryProfileRepository:
@@ -153,6 +154,14 @@ class InMemoryMemoryRepository:
         if m is None or m.owner_id != owner_id:
             return None
         return m
+
+    async def get_many(self, owner_id: UUID, memory_ids: Collection[UUID]) -> dict[UUID, Memory]:
+        result: dict[UUID, Memory] = {}
+        for mid in memory_ids:
+            m = await self.get(owner_id, mid)
+            if m is not None:
+                result[mid] = m
+        return result
 
     async def find_by_id_unscoped_owner(self, memory_id: UUID) -> UUID | None:
         m = self._items.get(memory_id)
@@ -286,6 +295,19 @@ class InMemoryPassageRepository:
     async def list_for_memory(self, owner_id: UUID, memory_id: UUID) -> list[TextPassage]:
         return list(self._by_memory.get((owner_id, memory_id), ()))
 
+    async def get_many(
+        self, owner_id: UUID, passage_ids: Collection[UUID]
+    ) -> dict[UUID, TextPassage]:
+        wanted = set(passage_ids)
+        found: dict[UUID, TextPassage] = {}
+        for (oid, _), plist in self._by_memory.items():
+            if oid != owner_id:
+                continue
+            for p in plist:
+                if p.passage_id in wanted:
+                    found[p.passage_id] = p
+        return found
+
     async def delete_for_memory(self, owner_id: UUID, memory_id: UUID) -> int:
         removed = self._by_memory.pop((owner_id, memory_id), [])
         return len(removed)
@@ -293,6 +315,19 @@ class InMemoryPassageRepository:
     async def delete_all_for_owner(self, owner_id: UUID) -> int:
         keys = [k for k in self._by_memory if k[0] == owner_id]
         return sum(len(self._by_memory.pop(k)) for k in keys)
+
+
+class InMemoryItemSightingLookup:
+    def __init__(self) -> None:
+        self._items: dict[tuple[UUID, str], list[ItemSighting]] = {}
+
+    def add(self, owner_id: UUID, sighting: ItemSighting) -> None:
+        bucket = self._items.setdefault((owner_id, sighting.item_key), [])
+        bucket.append(sighting)
+        bucket.sort(key=lambda s: s.sighted_at, reverse=True)
+
+    async def list_by_key(self, owner_id: UUID, item_key: str) -> list[ItemSighting]:
+        return list(self._items.get((owner_id, item_key), ()))
 
 
 class _HealthyReadiness:
@@ -323,6 +358,8 @@ def build_in_memory_app(
     memories = InMemoryMemoryRepository()
     passages = InMemoryPassageRepository()
     semantic_index = FakeSemanticIndex()
+    speech_recognizer = FakeSpeechRecognizer()
+    item_lookup = InMemoryItemSightingLookup()
     files = LocalFileStorage(storage_dir or Path(tempfile.mkdtemp(prefix="memora_test_")))
 
     limiter = RateLimiter(
@@ -345,11 +382,15 @@ def build_in_memory_app(
         memories=memories,
         passages=passages,
         semantic_index=semantic_index,
+        speech_recognizer=speech_recognizer,
+        item_lookup=item_lookup,
         file_storage=files,
         eager_jobs=True,
         clock=clock,
     )
     app.state.test_memories = memories
     app.state.test_passages = passages
+    app.state.test_speech = speech_recognizer
+    app.state.test_item_lookup = item_lookup
     app.state.test_clock = clock
     return app, auth_provider, profiles, links

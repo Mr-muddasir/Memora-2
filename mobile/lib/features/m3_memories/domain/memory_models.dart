@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:memora/core/device/audio_services.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/core/widgets/status_chip.dart';
@@ -49,6 +50,7 @@ class MemoryItem {
     this.errorCode,
     this.text,
     this.transcript,
+    this.hasAudio = false,
     this.durationSeconds,
     this.placeLabel,
     this.sightedAt,
@@ -67,6 +69,7 @@ class MemoryItem {
       preview: (json['preview'] as String?) ?? '',
       text: json['text'] as String?,
       transcript: json['transcript'] as String?,
+      hasAudio: (json['has_audio'] as bool?) ?? false,
       durationSeconds: (json['duration_s'] as num?)?.toDouble(),
       placeLabel: json['place_label'] as String?,
       sightedAt: json['sighted_at'] != null
@@ -88,6 +91,7 @@ class MemoryItem {
   final String preview;
   final String? text;
   final String? transcript;
+  final bool hasAudio;
   final double? durationSeconds;
   final String? placeLabel;
   final DateTime? sightedAt;
@@ -191,6 +195,10 @@ abstract interface class TxtFilePickerService {
 
 abstract interface class MemoryRepository {
   Future<MemoryItem> createTextNote(String text);
+
+  Future<MemoryItem> createVoiceNote(RecordedClip clip);
+
+  Future<Uint8List> fetchVoiceAudio(String memoryId);
 
   Future<MemoryItem> createTranscript({required String text, String? patientId});
 

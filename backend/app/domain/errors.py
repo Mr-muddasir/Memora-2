@@ -43,6 +43,10 @@ class Messages:
     RATE_LIMITED = "Too many requests. Please wait a moment and try again."
     PAYLOAD_TOO_LARGE = "The file or request is too large."
     UNSUPPORTED_MEDIA = "This file type is not supported."
+    NO_SPEECH_RECOGNIZED = (
+        "No speech was recognized in the recording. Please speak clearly in English and try again."
+    )
+    AI_UNAVAILABLE = "The speech or search service is temporarily unavailable. Please try again."
     INTERNAL = "Something went wrong. Please try again."
     SERVICE_UNAVAILABLE = "The service is not available right now. Please try again later."
 
@@ -102,6 +106,17 @@ class PayloadTooLargeError(DomainError):
 class UnsupportedMediaError(DomainError):
     code = ErrorCode.UNSUPPORTED_MEDIA
     default_message = Messages.UNSUPPORTED_MEDIA
+
+
+class NoSpeechRecognizedError(ValidationFailedError):
+    """Raised when an audio clip contains silence or no recognizable English speech (FR-M4-05)."""
+
+    default_message = Messages.NO_SPEECH_RECOGNIZED
+
+
+class AiUnavailableError(DomainError):
+    code = ErrorCode.AI_UNAVAILABLE
+    default_message = Messages.AI_UNAVAILABLE
 
 
 class InvalidTransitionError(ConflictError):

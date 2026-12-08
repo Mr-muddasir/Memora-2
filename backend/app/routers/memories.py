@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -57,6 +57,7 @@ class MemoryResponse(BaseModel):
     preview: str
     text: str | None
     transcript: str | None
+    has_audio: bool
     duration_s: float | None
     place_label: str | None
     sighted_at: datetime | None
@@ -83,6 +84,7 @@ class MemoryResponse(BaseModel):
             preview=preview,
             text=m.text if include_full else None,
             transcript=m.transcript if include_full else None,
+            has_audio=bool(m.audio_ref),
             duration_s=m.duration_s,
             place_label=m.place_label,
             sighted_at=m.sighted_at,
@@ -107,6 +109,26 @@ async def create_text_note(
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
     memory = await service.create_text_note(actor, text=body.text)
+    return MemoryResponse.from_domain(memory)
+
+
+@router.post(
+    "/memories/voice",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit("default"))],
+)
+async def create_voice_note(
+    file: Annotated[UploadFile, File()],
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    service: Annotated[MemoryService, Depends(_memory_service)],
+    duration_s: Annotated[float | None, Form()] = None,
+) -> MemoryResponse:
+    raw_bytes = await file.read()
+    memory = await service.create_voice_note(
+        actor,
+        audio_bytes=raw_bytes,
+        declared_duration_s=duration_s,
+    )
     return MemoryResponse.from_domain(memory)
 
 
@@ -210,6 +232,16 @@ async def get_memory(
 ) -> MemoryResponse:
     memory = await service.get_memory(actor, memory_id)
     return MemoryResponse.from_domain(memory, include_full=True)
+
+
+@router.get("/memories/{memory_id}/audio")
+async def get_memory_audio(
+    memory_id: UUID,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    service: Annotated[MemoryService, Depends(_memory_service)],
+) -> Response:
+    audio_bytes, media_type = await service.get_voice_audio(actor, memory_id)
+    return Response(content=audio_bytes, media_type=media_type)
 
 
 @router.patch("/memories/{memory_id}")
