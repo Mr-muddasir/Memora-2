@@ -1,0 +1,206 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:memora/core/errors/app_failure.dart';
+import 'package:memora/core/network/api_client.dart';
+import 'package:memora/core/network/token_storage.dart';
+import 'package:memora/core/routing/app_router.dart';
+import 'package:memora/features/m1_auth/data/auth_api_repository.dart';
+import 'package:memora/features/m1_auth/domain/auth_models.dart';
+
+const String apiBaseUrl = String.fromEnvironment(
+  'MEMORA_API_URL',
+  defaultValue: 'http://10.0.2.2:8000',
+);
+
+final tokenStorageProvider = Provider<TokenStorage>((ref) => SecureTokenStorage());
+
+final Provider<Dio> apiClientProvider = Provider<Dio>((ref) {
+  return createApiClient(
+    baseUrl: apiBaseUrl,
+    tokenStorage: ref.watch(tokenStorageProvider),
+    onUnauthorized: () => ref.read(authControllerProvider.notifier).handleSessionExpired(),
+  );
+});
+
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  return AuthApiRepository(
+    dio: ref.watch(apiClientProvider),
+    tokenStorage: ref.watch(tokenStorageProvider),
+  );
+});
+
+class AuthState {
+  const new({
+    this.session = const UnauthenticatedSession(),
+    this.profile,
+    this.busy = false,
+    this.error,
+    this.infoMessage,
+  });
+
+  final AuthSession session;
+  final UserProfile? profile;
+  final bool busy;
+  final AppFailure? error;
+  final String? infoMessage;
+
+  AuthState copyWith({
+    AuthSession? session,
+    UserProfile? profile,
+    bool? busy,
+    AppFailure? error,
+    String? infoMessage,
+    bool clearError = false,
+    bool clearInfo = false,
+    bool clearProfile = false,
+  }) {
+    return AuthState(
+      session: session ?? this.session,
+      profile: clearProfile ? null : (profile ?? this.profile),
+      busy: busy ?? this.busy,
+      error: clearError ? null : (error ?? this.error),
+      infoMessage: clearInfo ? null : (infoMessage ?? this.infoMessage),
+    );
+  }
+}
+
+final authControllerProvider = NotifierProvider<AuthController, AuthState>(AuthController.new);
+
+/// Listenable bridge so `go_router` reacts immediately to auth session changes.
+final sessionListenableProvider = Provider<ValueNotifier<AuthSession>>((ref) {
+  final notifier = ValueNotifier<AuthSession>(ref.read(authControllerProvider).session);
+  ref
+    ..listen<AuthState>(authControllerProvider, (_, next) {
+      notifier.value = next.session;
+    })
+    ..onDispose(notifier.dispose);
+  return notifier;
+});
+
+class AuthController extends Notifier<AuthState> {
+  @override
+  AuthState build() => const AuthState();
+
+  AuthRepository get _repo => ref.read(authRepositoryProvider);
+
+  Future<bool> login({required String email, required String password}) async {
+    state = state.copyWith(busy: true, clearError: true, clearInfo: true);
+    try {
+      final profile = await _repo.login(email: email, password: password);
+      state = AuthState(
+        session: AuthenticatedSession(
+          userId: profile.userId,
+          role: profile.role,
+          name: profile.name,
+        ),
+        profile: profile,
+      );
+      return true;
+    } on EmailNotVerifiedFailure catch (failure) {
+      state = AuthState(
+        session: UnverifiedSession(email: email.trim()),
+        error: failure,
+      );
+      return false;
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+      return false;
+    }
+  }
+
+  Future<bool> register({
+    required String name,
+    required String email,
+    required String password,
+    required UserRole role,
+    required bool privacyNoticeAccepted,
+  }) async {
+    state = state.copyWith(busy: true, clearError: true, clearInfo: true);
+    try {
+      await _repo.register(
+        name: name,
+        email: email,
+        password: password,
+        role: role,
+        privacyNoticeAccepted: privacyNoticeAccepted,
+      );
+      state = AuthState(
+        session: UnverifiedSession(email: email.trim()),
+        infoMessage: 'We sent a verification link to ${email.trim()}.',
+      );
+      return true;
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+      return false;
+    }
+  }
+
+  Future<void> resendVerification(String email) async {
+    state = state.copyWith(busy: true, clearError: true);
+    try {
+      final msg = await _repo.resendVerification(email: email);
+      state = state.copyWith(busy: false, infoMessage: msg);
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+    }
+  }
+
+  Future<void> requestPasswordReset(String email) async {
+    state = state.copyWith(busy: true, clearError: true, clearInfo: true);
+    try {
+      final msg = await _repo.requestPasswordReset(email: email);
+      state = state.copyWith(busy: false, infoMessage: msg);
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+    }
+  }
+
+  Future<bool> updateProfile({String? name, String? email}) async {
+    state = state.copyWith(busy: true, clearError: true, clearInfo: true);
+    try {
+      final result = await _repo.updateProfile(name: name, email: email);
+      final p = result.profile;
+      state = state.copyWith(
+        busy: false,
+        profile: p,
+        session: AuthenticatedSession(userId: p.userId, role: p.role, name: p.name),
+        infoMessage: result.emailChangePending
+            ? 'Profile saved. Check your new email address to verify the change.'
+            : 'Profile saved.',
+      );
+      return true;
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+      return false;
+    }
+  }
+
+  Future<void> logout() async {
+    state = state.copyWith(busy: true, clearError: true, clearInfo: true);
+    await _repo.logout();
+    state = const AuthState();
+  }
+
+  Future<bool> deleteAccount() async {
+    state = state.copyWith(busy: true, clearError: true, clearInfo: true);
+    try {
+      await _repo.deleteAccount();
+      state = const AuthState();
+      return true;
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+      return false;
+    }
+  }
+
+  void returnToLogin() {
+    state = const AuthState();
+  }
+
+  void handleSessionExpired() {
+    if (state.session is AuthenticatedSession) {
+      state = const AuthState(error: UnauthenticatedFailure());
+    }
+  }
+}

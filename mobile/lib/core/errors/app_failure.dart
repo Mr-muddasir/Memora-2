@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 
 /// Sealed failure hierarchy at the mobile boundary (PRD §15.1).
 /// Every failure carries a plain-English user message, never a raw error code.
-sealed class AppFailure {
+sealed class AppFailure implements Exception {
   const new(this.message);
   final String message;
 }

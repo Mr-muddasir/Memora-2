@@ -1,36 +1,34 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/core/theme/app_theme.dart';
+import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 
-class MemoraApp extends StatefulWidget {
-  const new({super.key, this.sessionNotifier});
-
-  final ValueNotifier<AuthSession>? sessionNotifier;
+class MemoraApp extends ConsumerStatefulWidget {
+  const new({super.key});
 
   @override
-  State<MemoraApp> createState() => _MemoraAppState();
+  ConsumerState<MemoraApp> createState() => _MemoraAppState();
 }
 
-class _MemoraAppState extends State<MemoraApp> {
-  late final ValueNotifier<AuthSession> _session =
-      widget.sessionNotifier ?? ValueNotifier<AuthSession>(const UnauthenticatedSession());
-  late final GoRouter _router = createAppRouter(sessionListenable: _session);
+class _MemoraAppState extends ConsumerState<MemoraApp> {
+  GoRouter? _router;
 
   @override
   void dispose() {
-    _router.dispose();
-    if (widget.sessionNotifier == null) {
-      _session.dispose();
-    }
+    _router?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final sessionListenable = ref.watch(sessionListenableProvider);
+    _router ??= createAppRouter(sessionListenable: sessionListenable);
+
     return MaterialApp.router(
       title: 'Memora',
       debugShowCheckedModeBanner: false,
