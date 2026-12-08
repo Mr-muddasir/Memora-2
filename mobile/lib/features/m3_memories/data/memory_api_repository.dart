@@ -28,6 +28,7 @@ class MemoryApiRepository implements MemoryRepository {
   const new({required this.dio});
   final Dio dio;
 
+  /// `POST /api/v1/memories/text` — saves a plain text note.
   @override
   Future<MemoryItem> createTextNote(String text) {
     return _guard(() async {
@@ -39,6 +40,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `POST /api/v1/memories/voice` — uploads an `.m4a` recording as multipart form data.
   @override
   Future<MemoryItem> createVoiceNote(RecordedClip clip) {
     return _guard(() async {
@@ -58,6 +60,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `GET /api/v1/memories/{id}/audio` — downloads raw audio bytes for playback.
   @override
   Future<Uint8List> fetchVoiceAudio(String memoryId) {
     return _guard(() async {
@@ -69,6 +72,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `POST /api/v1/memories/transcript` — saves a pasted consultation transcript (optionally for a linked patient).
   @override
   Future<MemoryItem> createTranscript({required String text, String? patientId}) {
     return _guard(() async {
@@ -82,6 +86,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `POST /api/v1/memories/transcript` — uploads a `.txt` file as multipart form data.
   @override
   Future<MemoryItem> createTranscriptFromTxt({
     required PickedTxtFile file,
@@ -104,6 +109,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `POST /api/v1/memories/care-note` — doctor creates a care note for a linked patient.
   @override
   Future<MemoryItem> createCareNote({
     required String patientId,
@@ -118,6 +124,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `GET /api/v1/patients/{id}/memories` — cursor-paginated list with optional type, date, and item filters.
   @override
   Future<MemoryPage> listPatientMemories({
     required String patientId,
@@ -155,6 +162,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `GET /api/v1/memories/{id}` — fetches a single memory's full details and current status.
   @override
   Future<MemoryItem> getMemory(String memoryId) {
     return _guard(() async {
@@ -163,6 +171,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `PATCH /api/v1/memories/{id}` — updates editable note text or voice transcript.
   @override
   Future<MemoryItem> updateMemory({
     required String memoryId,
@@ -181,6 +190,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `POST /api/v1/memories/{id}/retry` — re-queues a failed background processing job.
   @override
   Future<MemoryItem> retryMemory(String memoryId) {
     return _guard(() async {
@@ -191,6 +201,7 @@ class MemoryApiRepository implements MemoryRepository {
     });
   }
 
+  /// `DELETE /api/v1/memories/{id}` — permanently deletes a memory and its search index entries.
   @override
   Future<void> deleteMemory(String memoryId) {
     return _guard(() async {

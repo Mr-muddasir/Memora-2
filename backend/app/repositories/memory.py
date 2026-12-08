@@ -94,12 +94,14 @@ class MemoryRepository(Protocol):
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
+    """Attach UTC tzinfo to naive datetimes returned by MongoDB drivers."""
     if dt is None:
         return None
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 def _doc_to_memory(doc: Mapping[str, Any]) -> Memory:
+    """Convert a MongoDB `memories` document into a `Memory` domain model."""
     created = _ensure_utc(doc["created_at"])
     updated = _ensure_utc(doc["updated_at"])
     assert created is not None  # noqa: S101
@@ -127,6 +129,7 @@ def _doc_to_memory(doc: Mapping[str, Any]) -> Memory:
 
 
 def _memory_to_doc(memory: Memory) -> dict[str, Any]:
+    """Serialize a `Memory` domain model into a MongoDB document dict."""
     return {
         "_id": str(memory.memory_id),
         "owner_id": str(memory.owner_id),
@@ -163,13 +166,16 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
         )
 
     async def create(self, memory: Memory) -> None:
+        """Insert a new memory document scoped to `memory.owner_id`."""
         await self._insert_one(memory.owner_id, _memory_to_doc(memory))
 
     async def get(self, owner_id: UUID, memory_id: UUID) -> Memory | None:
+        """Fetch one memory by `(owner_id, memory_id)`."""
         doc = await self._find_one(owner_id, memory_id)
         return _doc_to_memory(doc) if doc is not None else None
 
     async def get_many(self, owner_id: UUID, memory_ids: Collection[UUID]) -> dict[UUID, Memory]:
+        """Batch-fetch multiple memories within `owner_id` (used by search hydration)."""
         if not memory_ids:
             return {}
         ids = [str(mid) for mid in set(memory_ids)]
@@ -181,6 +187,7 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
         return {m.memory_id: m for d in docs for m in (_doc_to_memory(d),)}
 
     async def find_by_id_unscoped_owner(self, memory_id: UUID) -> UUID | None:
+        """Project ONLY `owner_id` for a memory ID so `AccessService` can authorize first."""
         doc = await self._collection.find_one({"_id": str(memory_id)}, projection={"owner_id": 1})
         if doc is None or "owner_id" not in doc:
             return None
@@ -190,10 +197,12 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
         self, owner_id: UUID, query: MemoryListQuery
     ) -> tuple[list[Memory], Cursor | None]:
         """Query `owner_id`'s memories with role, type, date, item, and cursor filters."""
+        # Intersect allowed types (from access policy) with any user-selected `?type=` filter.
         effective_types = _effective_types(query.allowed_types, query.memory_type)
         if not effective_types:
             return [], None
 
+        # Build an AND list starting with type + optional consultation-author restriction.
         clauses: list[dict[str, Any]] = [_type_and_author_clause(effective_types, query)]
         if query.date_from is not None:
             clauses.append({"created_at": {"$gte": query.date_from}})
@@ -204,6 +213,7 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
             escaped = re.escape(query.item_name.strip().lower())
             clauses.append({"type": MemoryType.PHOTO.value, "search_text": {"$regex": escaped}})
         if query.cursor is not None:
+            # Keyset pagination: items older than cursor, or same timestamp with smaller ID.
             c = query.cursor
             clauses.append(
                 {
@@ -215,6 +225,7 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
             )
 
         extra: dict[str, Any] = {"$and": clauses} if len(clauses) > 1 else clauses[0]
+        # Fetch `limit + 1` rows so we know whether a next page exists without a COUNT(*) query.
         docs = await self._find_many(
             owner_id,
             extra,
@@ -284,6 +295,7 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
         updated_at: datetime,
         error_code: str | None = None,
     ) -> None:
+        """Update only a memory's processing status and error code (used by retry)."""
         await self._update_one(
             owner_id,
             memory_id,
@@ -291,15 +303,18 @@ class MongoMemoryRepository(OwnerScopedMongoRepository):
         )
 
     async def delete(self, owner_id: UUID, memory_id: UUID) -> int:
+        """Delete a single memory document owned by `owner_id`."""
         return await self._delete_one(owner_id, memory_id)
 
     async def delete_all_for_owner(self, owner_id: UUID) -> int:
+        """Delete all memory documents owned by `owner_id` (used on account deletion)."""
         return await self._delete_all_for_owner(owner_id)
 
 
 def _effective_types(
     allowed: frozenset[MemoryType], requested: MemoryType | None
 ) -> frozenset[MemoryType]:
+    """Intersect caller-permitted memory types with an optional requested type filter."""
     if requested is None:
         return allowed
     return frozenset({requested}) if requested in allowed else frozenset()

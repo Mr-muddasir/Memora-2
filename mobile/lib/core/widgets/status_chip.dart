@@ -2,11 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/theme/tokens.dart';
 
-/// Server-side AI/indexing processing status displayed on a memory card.
+/// Server-side AI/indexing processing status displayed on a memory card or detail screen.
 enum MemoryProcessingStatus { processing, ready, failed }
 
-/// Processing / Ready / Failed chip (DESIGN.md §2.3, §7).
-/// Uses icon + text; only Failed uses `error`.
+/// Small pill chip showing a memory's indexing status (`Processing`, `Ready`, or `Failed`).
+///
+/// Only `Failed` uses the error color, and optionally renders a `Retry` button next to it.
 class StatusChip extends StatelessWidget {
   const new({
     required this.status,

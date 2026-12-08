@@ -1,4 +1,10 @@
-"""Authentication routes (PRD §8, FR-M1-01..14)."""
+"""Authentication routes (PRD §8, FR-M1-01..14).
+
+This module exposes the HTTP endpoints for account registration, email
+verification resends, login, JWT refresh, logout, and password resets.
+Each route delegates business rules to `AuthService` and translates domain
+objects into strict Pydantic response models.
+"""
 
 from __future__ import annotations
 
@@ -20,7 +26,10 @@ _AuthRateLimit = Depends(rate_limit("auth"))
 
 
 class RegisterRequest(BaseModel):
-    """Payload for creating a new user account."""
+    """Payload for creating a new user account.
+
+    Uses `extra='forbid'` so unexpected JSON fields are rejected with 422.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -32,27 +41,37 @@ class RegisterRequest(BaseModel):
 
 
 class ResendVerificationRequest(BaseModel):
+    """Payload for requesting another verification email for an unverified account."""
+
     model_config = ConfigDict(extra="forbid")
     email: EmailStr
 
 
 class LoginRequest(BaseModel):
+    """Email and password credentials submitted at login."""
+
     model_config = ConfigDict(extra="forbid")
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
 
 class RefreshRequest(BaseModel):
+    """Refresh token submitted to obtain a new access/refresh token pair."""
+
     model_config = ConfigDict(extra="forbid")
     refresh_token: str = Field(min_length=1, max_length=512)
 
 
 class PasswordResetRequest(BaseModel):
+    """Email address for which a password-reset link should be sent."""
+
     model_config = ConfigDict(extra="forbid")
     email: EmailStr
 
 
 class PasswordResetConfirmRequest(BaseModel):
+    """Reset token from email paired with the user's chosen new password."""
+
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=1, max_length=512)
     new_password: str = Field(min_length=1, max_length=128)
@@ -70,6 +89,7 @@ class ProfileResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, p: Profile) -> ProfileResponse:
+        """Convert an internal `Profile` domain object into an API response."""
         return cls(
             user_id=p.user_id,
             name=p.name,
@@ -90,6 +110,7 @@ class TokensResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, t: AuthTokens) -> TokensResponse:
+        """Convert an internal `AuthTokens` object into an API token payload."""
         return cls(
             access_token=t.access_token,
             refresh_token=t.refresh_token,
@@ -99,15 +120,20 @@ class TokensResponse(BaseModel):
 
 
 class LoginResponse(BaseModel):
+    """Combined response containing the user's profile and initial JWT pair."""
+
     profile: ProfileResponse
     tokens: TokensResponse
 
 
 class MessageResponse(BaseModel):
+    """Simple human-readable status message returned by non-data endpoints."""
+
     message: str
 
 
 def _auth_service(request: Request) -> AuthService:
+    """Pull the shared `AuthService` instance wired onto `app.state` at startup."""
     svc: AuthService = request.app.state.auth_service
     return svc
 
@@ -122,6 +148,7 @@ async def register(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> ProfileResponse:
     """Register a new Patient, Doctor, or Caretaker and trigger email verification."""
+    # Validate inputs, enforce password & privacy-notice rules, and create the account.
     profile = await service.register(
         name=body.name,
         email=str(body.email),
@@ -129,6 +156,7 @@ async def register(
         role=body.role,
         privacy_notice_accepted=body.privacy_notice_accepted,
     )
+    # Return the newly created profile (HTTP 201) without issuing tokens until verified.
     return ProfileResponse.from_domain(profile)
 
 
@@ -138,7 +166,9 @@ async def resend_verification(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> MessageResponse:
     """Resend verification email without revealing whether the address exists."""
+    # Ask the auth provider to resend verification if the account is still unverified.
     await service.resend_verification(email=str(body.email))
+    # Always return the same neutral message to prevent email enumeration.
     return MessageResponse(
         message="If this email address is waiting for verification, a new email was sent."
     )
@@ -150,7 +180,9 @@ async def login(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> LoginResponse:
     """Authenticate with email/password and return profile plus JWT pair."""
+    # Verify credentials, check email verification status, and mint access/refresh JWTs.
     profile, tokens = await service.login(email=str(body.email), password=body.password)
+    # Bundle both the user's profile and token pair into the login response.
     return LoginResponse(
         profile=ProfileResponse.from_domain(profile),
         tokens=TokensResponse.from_domain(tokens),
@@ -163,6 +195,7 @@ async def refresh(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> TokensResponse:
     """Exchange a valid refresh token for a fresh access/refresh token pair."""
+    # Validate the refresh token against the auth provider and rotate the session tokens.
     tokens = await service.refresh(refresh_token=body.refresh_token)
     return TokensResponse.from_domain(tokens)
 
@@ -174,6 +207,7 @@ async def logout(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> None:
     """Revoke the caller's active session for the presented access token."""
+    # `get_current_actor` already verified the JWT; revoke the session and return 204.
     await service.logout(access_token=token, user_id=actor.user_id)
 
 
@@ -183,6 +217,7 @@ async def password_reset(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> MessageResponse:
     """Initiate a password reset email while keeping account existence private."""
+    # Trigger a reset email if the user exists; the service returns a neutral message either way.
     msg = await service.request_password_reset(email=str(body.email))
     return MessageResponse(message=msg)
 
@@ -193,5 +228,6 @@ async def password_reset_confirm(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> MessageResponse:
     """Complete a password reset using the emailed token and a policy-compliant password."""
+    # Validate the new password against the password policy and apply the reset token.
     await service.confirm_password_reset(token=body.token, new_password=body.new_password)
     return MessageResponse(message="Your password has been updated. You can now log in.")

@@ -10,7 +10,10 @@ import 'package:memora/core/widgets/app_text_field.dart';
 import 'package:memora/core/widgets/notice_banner.dart';
 import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 
-/// S-01 Welcome / Login screen (DESIGN.md §8, FR-M1-07/08).
+/// S-01 Welcome / Login screen.
+///
+/// Shows the Memora branding hero + email/password form. Adapts layout between
+/// a single stacked column on phones and a 2-column card layout on tablets.
 class LoginScreen extends ConsumerStatefulWidget {
   const new({super.key});
 
@@ -32,6 +35,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  /// Validates email/password locally first, then delegates login to [AuthController].
+  /// On success, [GoRouter] automatically redirects to the user's role home.
   Future<void> _submit() async {
     final email = _email.text.trim();
     final password = _password.text;
@@ -53,6 +58,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final wClass = windowClassOf(context);
     final pad = horizontalPaddingFor(wClass);
 
+    // Hero section: welcome illustration, app title, and tagline.
     final hero = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -71,6 +77,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ],
     );
 
+    // Form section: optional error banner, email/password fields, and navigation buttons.
     final form = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,

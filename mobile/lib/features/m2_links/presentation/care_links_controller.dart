@@ -9,7 +9,10 @@ final careLinkRepositoryProvider = Provider<CareLinkRepository>((ref) {
   return CareLinkApiRepository(dio: ref.watch(apiClientProvider));
 });
 
-/// Immutable UI state for the Care Links screen (links list, loading, and banners).
+/// Immutable UI state for the Care Links screen.
+///
+/// Holds all [links], initial [loading] vs action [busy] flags, and any
+/// feedback [error] or [bannerMessage]. Exposes [pending] and [active] getters.
 class CareLinksState {
   const new({
     this.links = const [],
@@ -60,6 +63,7 @@ class CareLinksController extends Notifier<CareLinksState> {
 
   CareLinkRepository get _repo => ref.read(careLinkRepositoryProvider);
 
+  /// Fetches all care links from the backend for the current user.
   Future<void> load() async {
     state = state.copyWith(loading: true, clearError: true);
     try {
@@ -70,6 +74,7 @@ class CareLinksController extends Notifier<CareLinksState> {
     }
   }
 
+  /// Sends a new link request (doctor/caretaker -> patient email) and reloads the list.
   Future<bool> sendRequest(String patientEmail) async {
     state = state.copyWith(busy: true, clearError: true, clearBanner: true);
     try {
@@ -83,10 +88,16 @@ class CareLinksController extends Notifier<CareLinksState> {
     }
   }
 
+  /// Patient accepts a pending care link request.
   Future<void> accept(String linkId) => _mutate(() => _repo.accept(linkId));
+
+  /// Patient declines a pending care link request.
   Future<void> decline(String linkId) => _mutate(() => _repo.decline(linkId));
+
+  /// Ends an active link or cancels an outgoing pending request.
   Future<void> endOrCancel(String linkId) => _mutate(() => _repo.endOrCancel(linkId));
 
+  /// Runs a link state mutation and updates only the matching item in local state.
   Future<void> _mutate(Future<CareLinkItem> Function() fn) async {
     state = state.copyWith(busy: true, clearError: true, clearBanner: true);
     try {

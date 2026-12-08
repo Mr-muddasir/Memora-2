@@ -34,6 +34,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     super.dispose();
   }
 
+  /// Validates inputs (name, email, 8+ char password, privacy consent) and submits registration.
   Future<void> _submit() async {
     final name = _name.text.trim();
     final email = _email.text.trim();
@@ -83,6 +84,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Inline validation or API error banner.
                 if (_validationError != null || auth.error != null) ...[
                   NoticeBanner(
                     text: _validationError ?? auth.error!.message,
@@ -90,6 +92,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                   const SizedBox(height: MemoraSpacing.md),
                 ],
+                // Account details: name, email, and password.
                 AppTextField(
                   label: 'Full name',
                   controller: _name,
@@ -113,6 +116,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   textInputAction: TextInputAction.done,
                 ),
                 const SizedBox(height: MemoraSpacing.xl),
+                // Role selector (permanent once registered).
                 Text('Your role', style: context.textStyles.labelLarge),
                 const SizedBox(height: MemoraSpacing.xxs),
                 Text(

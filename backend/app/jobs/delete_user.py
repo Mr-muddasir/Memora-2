@@ -37,6 +37,7 @@ class UserDeletionRunner:
         clock: Clock,
         cleanup_hooks: Sequence[OwnerCleanupHook] = (),
     ) -> None:
+        """Wire auth, profile/link repos, clock, and domain-specific cleanup callbacks."""
         self._auth = auth
         self._profiles = profiles
         self._links = links

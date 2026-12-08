@@ -20,31 +20,51 @@ class RecordedClip {
   final double durationSeconds;
 }
 
-/// Device wrapper around microphone recording (PRD §4.1, NFR-PORT-02, FR-M3-03..05).
+/// Abstract microphone recorder interface so screens/sheets can be tested with fakes.
 abstract interface class AudioRecorderService {
+  /// Checks (and prompts if needed) for OS microphone permission.
   Future<bool> hasPermission();
+
+  /// Begins recording audio into a temporary `.m4a` file.
   Future<void> startRecording();
+
+  /// Stops recording, reads the file into memory as [RecordedClip], and deletes the temp file.
   Future<RecordedClip?> stopRecording();
+
+  /// Aborts an active recording and cleans up any temporary file.
   Future<void> cancelRecording();
+
+  /// Emits normalized microphone loudness values (`0.05`..`1.0`) for waveform animation.
   Stream<double> get levelStream;
+
+  /// Releases underlying native recorder resources.
   Future<void> dispose();
 }
 
-/// Device wrapper around audio playback (PRD §4.1, NFR-PORT-02, FR-M3-06).
+/// Abstract audio playback interface for playing downloaded voice memory bytes.
 abstract interface class AudioPlayerService {
+  /// Emits `true` while audio is actively playing, `false` when paused/stopped/completed.
   Stream<bool> get isPlayingStream;
+
+  /// Writes [bytes] to a temp file and starts playback.
   Future<void> playBytes(Uint8List bytes, {String extension = 'm4a'});
+
+  /// Stops playback and deletes any temporary playback file.
   Future<void> stop();
+
+  /// Stops playback and releases native player resources.
   Future<void> dispose();
 }
 
 /// Riverpod factory provider for creating [AudioRecorderService] instances.
+/// Tests override this provider to supply a fake recorder without hardware access.
 final Provider<AudioRecorderService Function()> audioRecorderFactoryProvider =
     Provider<AudioRecorderService Function()>(
       (_) => DeviceAudioRecorderService.new,
     );
 
 /// Riverpod factory provider for creating [AudioPlayerService] instances.
+/// Tests override this provider to supply a fake player.
 final Provider<AudioPlayerService Function()> audioPlayerFactoryProvider =
     Provider<AudioPlayerService Function()>(
       (_) => DeviceAudioPlayerService.new,
@@ -63,11 +83,13 @@ class DeviceAudioRecorderService implements AudioRecorderService {
 
   @override
   Future<void> startRecording() async {
+    // Store the recording in the OS temp directory with a unique timestamped filename.
     final dir = await getTemporaryDirectory();
     final path =
         '${dir.path}/memora_rec_${DateTime.now().millisecondsSinceEpoch}.m4a';
     _activePath = path;
     _startedAt = DateTime.now();
+    // 16 kHz mono AAC (.m4a) keeps voice files small while clear for speech-to-text.
     await _recorder.start(
       const RecordConfig(sampleRate: 16000, numChannels: 1),
       path: path,
@@ -85,6 +107,7 @@ class DeviceAudioRecorderService implements AudioRecorderService {
 
     final file = File(path);
     if (!file.existsSync()) return null;
+    // Load audio bytes into memory so we can upload via multipart and delete the temp file.
     final bytes = await file.readAsBytes();
     try {
       await file.delete();
@@ -97,6 +120,7 @@ class DeviceAudioRecorderService implements AudioRecorderService {
     return RecordedClip(
       bytes: bytes,
       fileName: 'recording.m4a',
+      // Clamp to at least 0.2s so very short taps still report a positive duration.
       durationSeconds: elapsed < 0.2 ? 0.2 : elapsed,
     );
   }
@@ -122,6 +146,7 @@ class DeviceAudioRecorderService implements AudioRecorderService {
   @override
   Stream<double> get levelStream => _recorder
       .onAmplitudeChanged(const Duration(milliseconds: 120))
+      // Convert dBFS (-50..0) into a normalized 0.05..1.0 bar height for the UI waveform.
       .map((amp) => ((amp.current + 50.0) / 50.0).clamp(0.05, 1.0));
 
   @override
@@ -142,10 +167,12 @@ class DeviceAudioPlayerService implements AudioPlayerService {
 
   @override
   Future<void> playBytes(Uint8List bytes, {String extension = 'm4a'}) async {
+    // Stop any previous playback and remove its temp file before starting a new clip.
     await stop();
     final dir = await getTemporaryDirectory();
     final path =
         '${dir.path}/memora_play_${DateTime.now().millisecondsSinceEpoch}.$extension';
+    // just_audio plays from a file path, so write the downloaded bytes to a temp file first.
     final file = File(path);
     await file.writeAsBytes(bytes, flush: true);
     _tempPath = path;

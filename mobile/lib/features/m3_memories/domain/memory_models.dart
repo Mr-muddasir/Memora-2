@@ -23,9 +23,11 @@ enum MemoryKind {
   final String label;
   final AppIconName icon;
 
+  /// True for doctor-created or clinical records (transcripts and care notes) that show author attribution.
   bool get isConsultationRecord =>
       this == MemoryKind.consultationTranscript || this == MemoryKind.careNote;
 
+  /// Parses the backend wire string (`text_note`, `voice_note`, etc.) into [MemoryKind].
   static MemoryKind fromWire(String raw) => switch (raw) {
         'voice_note' => MemoryKind.voiceNote,
         'photo' => MemoryKind.photo,
@@ -122,6 +124,7 @@ class MemoryItem {
     return false;
   }
 
+  /// True if the signed-in user can retry a failed background transcription/indexing job.
   bool canRetry({required String actorId}) =>
       status == MemoryProcessingStatus.failed &&
       (actorId == ownerId || actorId == authorId);
@@ -139,7 +142,7 @@ class MemoryItem {
       };
 }
 
-/// Filter criteria applied when listing a patient's memories.
+/// Filter criteria applied when listing a patient's memories (all active filters combine with AND).
 class MemoryFilter {
   const new({
     this.kind,

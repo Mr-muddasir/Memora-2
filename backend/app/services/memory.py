@@ -231,14 +231,17 @@ class MemoryService:
 
     async def process_memory(self, owner_id: UUID, memory_id: UUID) -> None:
         """Idempotent pipeline: (transcribe voice) -> split passages -> index -> Ready | Failed."""
+        # Step 1: Load the memory; if it was already deleted, exit quietly.
         memory = await self._memories.get(owner_id, memory_id)
         if memory is None:
             return
 
+        # Step 2: For voice notes without a transcript yet, run Whisper speech-to-text first.
         new_transcript: str | None = None
         if memory.memory_type is MemoryType.VOICE_NOTE and not memory.transcript:
             ok, transcript_or_err = await self._transcribe_voice_memory(memory)
             if not ok:
+                # Mark the memory Failed with an error code so the user can retry later.
                 await self._memories.update_processing_result(
                     owner_id,
                     memory_id,
@@ -251,6 +254,7 @@ class MemoryService:
             new_transcript = transcript_or_err
             memory = replace(memory, transcript=new_transcript, search_text=new_transcript)
 
+        # Step 3: Split the searchable text into overlapping word-window passages for embeddings.
         searchable = self._build_search_text(memory)
         passage_strings = split_into_passages(
             searchable,
@@ -270,6 +274,7 @@ class MemoryService:
             for pid in (uuid4(),)
         ]
 
+        # Step 4: Replace passages in MongoDB and upsert MiniLM vectors in pgvector (with retries).
         last_err: Exception | None = None
         for _attempt in range(1, _MAX_PIPELINE_ATTEMPTS + 1):
             try:
@@ -280,6 +285,7 @@ class MemoryService:
             except Exception as exc:  # noqa: BLE001
                 last_err = exc
 
+        # Step 5: Transition the memory to READY on success, or FAILED if retries ran out.
         now = self._clock.now()
         if last_err is None:
             await self._memories.update_processing_result(
@@ -345,6 +351,7 @@ class MemoryService:
         limit: int | None = None,
     ) -> Page[Memory]:
         """List memories permitted by Table 2.2 with AND filters (FR-M10-01..06, 12, 18)."""
+        # Determine which memory types this caller is allowed to see for `patient_id`.
         allowed = await self._allowed_view_types(actor, patient_id)
         if not allowed:
             raise AccessDeniedError()
@@ -353,8 +360,10 @@ class MemoryService:
         if date_from is not None and date_to is not None and date_from > date_to:
             raise ValidationFailedError("Start date cannot be after end date.")
 
+        # Clamp page size to 1..100 and decode the opaque cursor if provided.
         page_size = min(max(limit or self._default_page_size, 1), 100)
         cursor = Cursor.decode(cursor_token) if cursor_token else None
+        # Doctors/Caretakers who can only view their *own* transcripts get an author filter here.
         consultation_author = self._access.author_filter(
             actor, MemoryType.CONSULTATION_TRANSCRIPT.data_type, Action.VIEW
         )
@@ -389,9 +398,11 @@ class MemoryService:
         transcript: str | None = None,
     ) -> Memory:
         """Edit text note, voice transcript, or Doctor's care note (FR-M3-19, 20, FR-M5-01)."""
+        # Verify EDIT permission (Patient owns notes/voice; Doctor owns their own care notes).
         memory = await self._load_authorized(actor, memory_id, Action.EDIT)
         now = self._clock.now()
 
+        # Update the appropriate field (`text` vs `transcript`) and reset status to PROCESSING.
         if memory.memory_type in {MemoryType.TEXT_NOTE, MemoryType.CARE_NOTE}:
             if text is None:
                 raise ValidationFailedError("Text is required.")
@@ -421,6 +432,7 @@ class MemoryService:
         else:
             raise ValidationFailedError("This memory type cannot be edited as text.")
 
+        # Re-enqueue background passage splitting and embedding generation for the edited text.
         await self._scheduler.schedule_process(memory.owner_id, memory_id)
         updated = await self._memories.get(memory.owner_id, memory_id)
         assert updated is not None  # noqa: S101
@@ -428,6 +440,7 @@ class MemoryService:
 
     async def retry_memory(self, actor: Actor, memory_id: UUID) -> Memory:
         """Retry a Failed memory without re-entering content (FR-M3-18)."""
+        # Only the Patient owner or original author may retry, and only from `failed` state.
         memory = await self._load_authorized(actor, memory_id, Action.VIEW)
         if actor.user_id not in {memory.owner_id, memory.author_id}:
             raise NotFoundError()
@@ -439,6 +452,7 @@ class MemoryService:
             updated_at=self._clock.now(),
             error_code=None,
         )
+        # Re-enqueue background passage splitting and embedding generation for the edited text.
         await self._scheduler.schedule_process(memory.owner_id, memory_id)
         updated = await self._memories.get(memory.owner_id, memory_id)
         assert updated is not None  # noqa: S101
@@ -451,6 +465,7 @@ class MemoryService:
 
     async def execute_delete_memory(self, owner_id: UUID, memory_id: UUID) -> None:
         """Idempotent deletion of memory document, passages, embeddings and files (NFR-REL-04)."""
+        # Delete derived index & files first, then remove the MongoDB memory document last.
         memory = await self._memories.get(owner_id, memory_id)
         await self._index.delete_for_memory(owner_id, memory_id)
         await self._passages.delete_for_memory(owner_id, memory_id)
@@ -475,12 +490,15 @@ class MemoryService:
         await self._memories.delete_all_for_owner(user_id)
 
     async def _load_authorized(self, actor: Actor, memory_id: UUID, action: Action) -> Memory:
+        """Look up a memory by ID and verify `actor` has permission for `action`."""
+        # Find the owner first so the main lookup stays scoped by `owner_id`.
         owner_id = await self._memories.find_by_id_unscoped_owner(memory_id)
         if owner_id is None:
             raise NotFoundError()
         memory = await self._memories.get(owner_id, memory_id)
         if memory is None:
             raise NotFoundError()
+        # `require_record` raises 404 (not 403) if denied, preventing ID probing.
         await self._access.require_record(
             actor,
             owner_id,
@@ -491,6 +509,7 @@ class MemoryService:
         return memory
 
     async def _allowed_view_types(self, actor: Actor, patient_id: UUID) -> frozenset[MemoryType]:
+        """Compute the set of MemoryTypes `actor` is allowed to list for `patient_id`."""
         allowed: set[MemoryType] = set()
         for mtype in MemoryType:
             try:
@@ -501,12 +520,14 @@ class MemoryService:
         return frozenset(allowed)
 
     async def _hydrate_authors(self, memories: list[Memory]) -> list[Memory]:
+        """Attach current author display names from Postgres (or 'Former user' if deleted)."""
         author_ids = {m.author_id for m in memories}
         names = await self._profiles.get_names_by_ids(author_ids)
         return [replace(m, author_name=names.get(m.author_id, "Former user")) for m in memories]
 
     @staticmethod
     def _resolve_target_patient(actor: Actor, patient_id: UUID | None) -> UUID:
+        """Determine which Patient owns a transcript (self for Patient, explicit for member)."""
         if actor.role is Role.PATIENT:
             if patient_id is not None and patient_id != actor.user_id:
                 raise AccessDeniedError()

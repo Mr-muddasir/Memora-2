@@ -31,6 +31,7 @@ class PassageRepository(Protocol):
 
 
 def _doc_to_passage(doc: Mapping[str, Any]) -> TextPassage:
+    """Convert a MongoDB `text_passages` document into a `TextPassage` domain model."""
     rep = doc.get("representation_ref")
     return TextPassage(
         passage_id=UUID(str(doc["_id"])),
@@ -96,10 +97,12 @@ class MongoPassageRepository(OwnerScopedMongoRepository):
         return {p.passage_id: p for d in docs for p in (_doc_to_passage(d),)}
 
     async def delete_for_memory(self, owner_id: UUID, memory_id: UUID) -> int:
+        """Delete all passages belonging to a single memory."""
         res = await self._collection.delete_many(
             self._scoped_filter(owner_id, {"memory_id": str(memory_id)})
         )
         return int(res.deleted_count)
 
     async def delete_all_for_owner(self, owner_id: UUID) -> int:
+        """Delete every passage owned by `owner_id` (used on account deletion)."""
         return await self._delete_all_for_owner(owner_id)

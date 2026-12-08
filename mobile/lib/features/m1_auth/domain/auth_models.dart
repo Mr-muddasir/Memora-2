@@ -1,6 +1,9 @@
 import 'package:memora/core/routing/app_router.dart';
 
-/// Authenticated user profile returned by login, register, and `/profile`.
+/// Authenticated user profile returned by login, register, and `GET /api/v1/profile`.
+///
+/// Holds identity, role (which controls which screens/routes the user sees),
+/// and optional timestamp of when LLM consent was recorded.
 class UserProfile {
   const new({
     required this.userId,
@@ -64,7 +67,8 @@ class ProfileUpdateResult {
   final bool emailChangePending;
 }
 
-/// Contract for authentication, verification, password reset, and profile operations.
+/// Abstract repository contract for authentication, email verification,
+/// password reset, and profile management.
 abstract interface class AuthRepository {
   Future<UserProfile> register({
     required String name,

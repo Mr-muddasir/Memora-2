@@ -3,8 +3,12 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:memora/core/network/token_storage.dart';
 
-/// Builds the shared Dio HTTP client with auth header injection, single-in-flight
-/// token refresh, and safe timeouts (PRD §11.4). Never logs request/response bodies.
+/// Builds the shared Dio HTTP client used by every API repository.
+///
+/// Configures base timeouts (10s connect, 30s send/receive), JSON headers,
+/// automatic Bearer token injection, single-flight 401 token refresh, and
+/// one-time retry for failed idempotent GET requests. Request/response bodies
+/// are never logged to avoid leaking sensitive health or auth data.
 Dio createApiClient({
   required String baseUrl,
   required TokenStorage tokenStorage,
@@ -23,6 +27,7 @@ Dio createApiClient({
     ),
   );
 
+  // Order matters: attach auth & handle 401 refresh first, then retry transient GET failures.
   dio.interceptors
     ..add(
       _AuthAndRefreshInterceptor(
@@ -37,7 +42,8 @@ Dio createApiClient({
 
 typedef VoidCallback = void Function();
 
-/// Attaches Bearer tokens to outgoing requests and refreshes expired access tokens once on 401.
+/// Interceptor that injects `Authorization: Bearer <token>` on outgoing requests
+/// and transparently refreshes an expired access token when the server returns 401.
 class _AuthAndRefreshInterceptor extends Interceptor {
   new({
     required this.dio,
@@ -48,6 +54,7 @@ class _AuthAndRefreshInterceptor extends Interceptor {
   final Dio dio;
   final TokenStorage tokenStorage;
   final VoidCallback? onUnauthorized;
+  // Shared Completer so multiple simultaneous 401s wait on ONE refresh request.
   Completer<bool>? _refreshInFlight;
 
   @override
@@ -55,6 +62,7 @@ class _AuthAndRefreshInterceptor extends Interceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
+    // Public endpoints (login, register, refresh) pass `skipAuth: true` to omit the header.
     if (options.extra['skipAuth'] != true) {
       final token = await tokenStorage.readAccessToken();
       if (token != null && token.isNotEmpty) {
@@ -71,13 +79,16 @@ class _AuthAndRefreshInterceptor extends Interceptor {
     final alreadyRefreshed = err.requestOptions.extra['refreshed'] == true;
     final isAuthEndpoint = path.contains('/auth/login') || path.contains('/auth/refresh');
 
-    // On 401 from a normal endpoint, refresh tokens once and replay the failed request.
+    // When a protected endpoint returns 401, attempt a single token refresh and replay
+    // the original request once. Skip if this request already retried or is login/refresh.
     if (status == 401 && !alreadyRefreshed && !isAuthEndpoint) {
       final refreshed = await _tryRefreshSingleFlight();
       if (refreshed) {
+        // Mark `refreshed: true` so a second 401 won't trigger an infinite refresh loop.
         final retryOpts = err.requestOptions
           ..extra = {...err.requestOptions.extra, 'refreshed': true};
         try {
+          // Replay the original request; onRequest will inject the newly saved access token.
           final res = await dio.fetch<Object?>(retryOpts);
           handler.resolve(res);
           return;
@@ -86,13 +97,17 @@ class _AuthAndRefreshInterceptor extends Interceptor {
           return;
         }
       }
+      // Refresh failed or no refresh token existed -> notify AuthController to log out.
       onUnauthorized?.call();
     }
     handler.next(err);
   }
 
-  /// Coalesces concurrent 401 refresh attempts into a single `/auth/refresh` call.
+  /// Coalesces concurrent 401 refresh attempts into a single `/api/v1/auth/refresh` call.
+  ///
+  /// Returns `true` if new tokens were saved, or `false` if refresh failed (clearing tokens).
   Future<bool> _tryRefreshSingleFlight() async {
+    // If another request already started a refresh, await its result instead of calling /refresh again.
     if (_refreshInFlight != null) {
       return await _refreshInFlight!.future;
     }
@@ -104,6 +119,7 @@ class _AuthAndRefreshInterceptor extends Interceptor {
         completer.complete(false);
         return false;
       }
+      // Call refresh with `skipAuth: true` so the expired access token is not attached.
       final res = await dio.post<Map<String, Object?>>(
         '/api/v1/auth/refresh',
         data: {'refresh_token': refresh},
@@ -113,6 +129,7 @@ class _AuthAndRefreshInterceptor extends Interceptor {
       final access = body?['access_token'] as String?;
       final nextRefresh = body?['refresh_token'] as String?;
       if (access != null && nextRefresh != null) {
+        // Save rotated access + refresh tokens for subsequent requests.
         await tokenStorage.saveTokens(accessToken: access, refreshToken: nextRefresh);
         completer.complete(true);
         return true;
@@ -120,6 +137,7 @@ class _AuthAndRefreshInterceptor extends Interceptor {
       completer.complete(false);
       return false;
     } on DioException {
+      // Refresh token is invalid/expired; wipe stored tokens so user must log in again.
       await tokenStorage.clear();
       completer.complete(false);
       return false;
@@ -129,7 +147,7 @@ class _AuthAndRefreshInterceptor extends Interceptor {
   }
 }
 
-/// Retries idempotent GET requests once on transient network errors (PRD §11.4).
+/// Retries idempotent GET requests once when they fail due to a transient connection error or timeout.
 class _IdempotentGetRetryInterceptor extends Interceptor {
   new(this._dio);
   final Dio _dio;
@@ -141,6 +159,7 @@ class _IdempotentGetRetryInterceptor extends Interceptor {
     final isNetworkError = err.type == DioExceptionType.connectionError ||
         err.type == DioExceptionType.connectionTimeout;
 
+    // Only retry GETs (safe/idempotent) once so we never duplicate POST/PATCH/DELETE mutations.
     if (isGet && !alreadyRetried && isNetworkError) {
       final retryOptions = err.requestOptions
         ..extra = {...err.requestOptions.extra, 'retried': true};

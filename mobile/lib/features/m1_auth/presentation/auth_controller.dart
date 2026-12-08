@@ -39,6 +39,11 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 });
 
 /// Immutable UI state for authentication, current profile, and pending feedback.
+///
+/// - [session]: drives GoRouter redirects (`UnauthenticatedSession`, `UnverifiedSession`, or `AuthenticatedSession`).
+/// - [profile]: full user details once signed in.
+/// - [busy]: true while a network request is in flight (disables submit buttons).
+/// - [error] / [infoMessage]: plain-English feedback shown in a `NoticeBanner`.
 class AuthState {
   const new({
     this.session = const UnauthenticatedSession(),
@@ -149,6 +154,7 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Requests a new email verification link for an unverified account.
   Future<void> resendVerification(String email) async {
     state = state.copyWith(busy: true, clearError: true);
     try {
@@ -159,6 +165,7 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Sends a password-reset email request for the given address.
   Future<void> requestPasswordReset(String email) async {
     state = state.copyWith(busy: true, clearError: true, clearInfo: true);
     try {
@@ -210,6 +217,7 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Clears any unverified/error state and returns the router to `/login`.
   void returnToLogin() {
     state = const AuthState();
   }

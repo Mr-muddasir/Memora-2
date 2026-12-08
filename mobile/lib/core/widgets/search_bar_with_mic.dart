@@ -3,8 +3,10 @@ import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/theme/tokens.dart';
 import 'package:memora/core/widgets/app_button.dart';
 
-/// 60 dp tall search bar with microphone button on the right (DESIGN.md §7, NFR-USAB-04).
-/// Always the first element on Patient Home (S-05).
+/// Pill-shaped search bar (60 dp min height) with a microphone button on the right.
+///
+/// Used at the top of Patient Home (read-only tap target that opens Search)
+/// and at the top of the Search Results screen (editable text input + voice search).
 class SearchBarWithMic extends StatelessWidget {
   const new({
     required this.onSubmitted,

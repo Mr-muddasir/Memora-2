@@ -1,9 +1,14 @@
 import 'package:memora/core/routing/app_router.dart';
 
-/// Lifecycle status of a patient–doctor or patient–caretaker care link.
+/// Lifecycle status of a patient–doctor or patient–caretaker care link:
+/// `pending` (awaiting patient approval), `active` (access granted), `declined`, or `ended`.
 enum CareLinkStatus { pending, active, declined, ended }
 
 /// Care link record connecting a patient with a doctor or caretaker.
+///
+/// Includes who requested the link (`requesterRole`), current [status],
+/// timestamps, and a plain-English [visibilitySummary] list explaining what
+/// data the doctor/caretaker will be allowed to see once accepted.
 class CareLinkItem {
   const new({
     required this.linkId,

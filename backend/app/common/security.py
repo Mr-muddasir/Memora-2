@@ -38,12 +38,15 @@ class TokenClaims:
 
 
 class TokenVerifier(Protocol):
+    """Contract for validating a Bearer JWT and extracting `TokenClaims`."""
+
     async def verify(self, token: str) -> TokenClaims:
         """Return verified claims or raise `UnauthenticatedError`."""
         ...
 
 
 def _claims_from_payload(payload: dict[str, Any]) -> TokenClaims:
+    """Extract and validate `sub` (user UUID) and optional `session_id` from JWT claims."""
     try:
         user_id = UUID(str(payload["sub"]))
     except (KeyError, ValueError) as exc:
@@ -56,10 +59,12 @@ class LocalTokenVerifier:
     """Verifies HS256 tokens signed with `LOCAL_JWT_SECRET`."""
 
     def __init__(self, secret: str, audience: str) -> None:
+        """Store the symmetric HMAC secret and expected JWT audience."""
         self._secret = secret
         self._audience = audience
 
     async def verify(self, token: str) -> TokenClaims:
+        """Decode and validate an HS256 token's signature, expiry, audience, and issuer."""
         try:
             payload = jwt.decode(
                 token,
@@ -105,6 +110,8 @@ class JwksTokenVerifier:
         self._lock = asyncio.Lock()
 
     async def verify(self, token: str) -> TokenClaims:
+        """Verify a Supabase JWT against the cached JWKS public keys and required claims."""
+        # Look up the public key matching the token's `kid` header (refreshing cache if needed).
         key = await self._signing_key(token)
         try:
             payload = jwt.decode(
@@ -118,17 +125,20 @@ class JwksTokenVerifier:
             )
         except jwt.PyJWTError as exc:
             raise UnauthenticatedError() from exc
+        # Reject Supabase `anon` or `service_role` tokens; only `authenticated` user JWTs pass.
         if payload.get("role") != "authenticated":
             raise UnauthenticatedError()
         return _claims_from_payload(payload)
 
     async def _signing_key(self, token: str) -> PyJWK:
+        """Read `kid` from the unverified JWT header and return the matching `PyJWK`."""
         try:
             kid = jwt.get_unverified_header(token).get("kid")
         except jwt.PyJWTError as exc:
             raise UnauthenticatedError() from exc
         if not isinstance(kid, str):
             raise UnauthenticatedError()
+        # Refresh JWKS if this `kid` is unknown or the cache TTL has elapsed.
         if kid not in self._keys or self._cache_expired():
             await self._refresh(force=kid not in self._keys)
         key = self._keys.get(kid)
@@ -137,11 +147,14 @@ class JwksTokenVerifier:
         return key
 
     def _cache_expired(self) -> bool:
+        """Return True when the cached JWKS keys are older than `cache_ttl_s`."""
         return time.monotonic() - self._fetched_at > self._cache_ttl_s
 
     async def _refresh(self, *, force: bool) -> None:
+        """Fetch fresh JWKS keys under an async lock, rate-limited by `min_refresh_interval_s`."""
         async with self._lock:
             now = time.monotonic()
+            # Throttle refreshes so attackers sending random `kid` values cannot DDoS JWKS.
             if now - self._attempted_at < self._min_refresh_interval_s:
                 return
             if not force and now - self._fetched_at <= self._cache_ttl_s:

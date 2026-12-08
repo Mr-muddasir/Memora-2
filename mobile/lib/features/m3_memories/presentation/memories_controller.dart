@@ -130,24 +130,29 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     }
   }
 
+  /// Replaces `state.filter` and reloads the first page of memories.
   Future<void> applyFilter(MemoryFilter filter, {String? patientId}) async {
     state = state.copyWith(filter: filter, clearCursor: true);
     await load(patientId: patientId);
   }
 
+  /// Resets all active filters and reloads the full timeline.
   Future<void> clearFilters({String? patientId}) async {
     state = state.copyWith(filter: const MemoryFilter(), clearCursor: true);
     await load(patientId: patientId);
   }
 
+  /// Creates a text note and prepends it to the list.
   Future<MemoryItem?> createTextNote(String text) {
     return _createAndPrepend(() => _repo.createTextNote(text));
   }
 
+  /// Uploads a voice recording and prepends the new memory (starts in `processing` status).
   Future<MemoryItem?> createVoiceNote(RecordedClip clip) {
     return _createAndPrepend(() => _repo.createVoiceNote(clip));
   }
 
+  /// Saves pasted consultation transcript text and prepends it.
   Future<MemoryItem?> createTranscript({
     required String text,
     String? patientId,
@@ -157,6 +162,7 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     );
   }
 
+  /// Uploads a `.txt` consultation transcript file and prepends it.
   Future<MemoryItem?> createTranscriptFromTxt({
     required PickedTxtFile file,
     String? patientId,
@@ -166,6 +172,7 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     );
   }
 
+  /// Doctor creates a care note for a linked patient and prepends it.
   Future<MemoryItem?> createCareNote({
     required String patientId,
     required String text,
@@ -175,6 +182,7 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     );
   }
 
+  /// Updates an existing memory's text or transcript and refreshes its item in place.
   Future<MemoryItem?> updateMemory({
     required String memoryId,
     String? text,
@@ -196,6 +204,7 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     }
   }
 
+  /// Re-queues a failed memory for server processing and updates it in the list.
   Future<MemoryItem?> retryMemory(String memoryId) async {
     state = state.copyWith(busy: true, clearError: true);
     try {
@@ -209,6 +218,7 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     }
   }
 
+  /// Deletes a memory on the server and removes it from the local list.
   Future<bool> deleteMemory(String memoryId) async {
     state = state.copyWith(busy: true, clearError: true);
     try {
@@ -239,6 +249,7 @@ class PatientMemoriesController extends Notifier<MemoriesListState> {
     }
   }
 
+  /// Runs a creation call and prepends the new item if it matches the active filter.
   Future<MemoryItem?> _createAndPrepend(
     Future<MemoryItem> Function() createFn,
   ) async {

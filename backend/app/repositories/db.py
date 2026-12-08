@@ -51,6 +51,7 @@ class DataStores:
         }
 
     async def _ping_postgres(self) -> bool:
+        """Run a lightweight `SELECT 1` to verify Postgres pool connectivity."""
         try:
             async with self.pg_engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
@@ -61,6 +62,7 @@ class DataStores:
             return True
 
     async def _ping_mongo(self) -> bool:
+        """Send a MongoDB `ping` command to verify replica/server reachability."""
         try:
             await self.mongo_db.command("ping")
         except Exception as exc:  # noqa: BLE001
@@ -70,6 +72,7 @@ class DataStores:
             return True
 
     async def _ping_redis(self) -> bool:
+        """Send a Redis `PING` to verify rate-limiter cache availability."""
         try:
             return bool(await self.redis.ping())
         except Exception as exc:  # noqa: BLE001
@@ -79,6 +82,7 @@ class DataStores:
 
 def create_data_stores(settings: Settings) -> DataStores:
     """Create async clients from settings (lazy connections, no network I/O yet)."""
+    # Postgres: async SQLAlchemy engine with pre-ping to discard stale pooled connections.
     pg_engine = create_async_engine(
         settings.database_url.get_secret_value(),
         pool_size=settings.db_pool_size,
@@ -87,12 +91,14 @@ def create_data_stores(settings: Settings) -> DataStores:
     )
     pg_session_factory = async_sessionmaker(pg_engine, expire_on_commit=False)
 
+    # MongoDB: async PyMongo client with a 3-second server selection timeout.
     mongo_client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(
         settings.mongodb_uri.get_secret_value(),
         serverSelectionTimeoutMS=3000,
     )
     mongo_db = mongo_client[settings.mongodb_db]
 
+    # Redis: decoded string client used for sliding-window rate limiting.
     redis = Redis.from_url(
         settings.redis_url.get_secret_value(),
         decode_responses=True,

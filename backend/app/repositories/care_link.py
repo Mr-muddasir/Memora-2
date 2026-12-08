@@ -43,6 +43,7 @@ class CareLinkRepository(Protocol):
 
 
 def _row_to_link(row: RowMapping) -> CareLink:
+    """Map a SQLAlchemy `care_links` row (with joined profile names) to a `CareLink`."""
     return CareLink(
         link_id=row["link_id"],
         patient_id=row["patient_id"],
@@ -61,6 +62,7 @@ class PostgresCareLinkRepository:
     """Async SQLAlchemy 2.x repository for `care_links`."""
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        """Store the async SQLAlchemy session factory."""
         self._sessions = session_factory
 
     async def has_active_link(self, patient_id: UUID, member_id: UUID) -> bool:
@@ -123,6 +125,7 @@ class PostgresCareLinkRepository:
                 )
                 await session.commit()
             except IntegrityError as exc:
+                # Unique partial index in Postgres prevents duplicate pending/active links.
                 await session.rollback()
                 raise ConflictError(Messages.LINK_ALREADY_EXISTS) from exc
 

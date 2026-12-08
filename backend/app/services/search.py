@@ -39,6 +39,8 @@ NO_PLACE_ENTERED = "No place entered"
 
 
 class SearchResultKind(StrEnum):
+    """Discriminator telling the client which shape of search result was returned."""
+
     RESULTS = "results"
     EMPTY = "empty"
     ITEM_ANSWER = "item_answer"
@@ -71,12 +73,15 @@ class NullItemSightingLookup:
     """Default lookup before Phase 4 vision items are stored."""
 
     async def list_by_key(self, owner_id: UUID, item_key: str) -> list[ItemSighting]:
+        """Return no sightings when item-detection storage is not yet enabled."""
         _ = (owner_id, item_key)
         return []
 
 
 @dataclass(frozen=True, slots=True)
 class RankedMemoryHit:
+    """One memory matched by semantic similarity, paired with its best-matching passage."""
+
     memory_id: UUID
     memory_type: MemoryType
     created_at: datetime
@@ -90,6 +95,8 @@ class RankedMemoryHit:
 
 @dataclass(frozen=True, slots=True)
 class SearchOutcome:
+    """Full result returned by `SearchService.search()` for any query type."""
+
     kind: SearchResultKind
     query: str
     message: str | None = None
@@ -129,19 +136,23 @@ class SearchService:
         self._min_relevance = min_relevance
 
     async def search(self, actor: Actor, *, query_text: str) -> SearchOutcome:
+        """Execute a Patient-only search, routing item questions vs semantic queries."""
+        # Step 1: Only Patients can search, and always only within their own memories.
         if actor.role is not Role.PATIENT:
             raise AccessDeniedError()
 
+        # Step 2: Normalize whitespace and enforce the 1..1000 character query bound.
         cleaned = normalize_text(query_text)
         if not cleaned or len(cleaned) > 1000:  # noqa: PLR2004
             raise ValidationFailedError("Enter a search query between 1 and 1000 characters.")
 
-        # Route "where is X?" queries to structured item sightings first, then fall back
+        # Step 3: Route "where is X?" queries to structured item sightings first, then fall back
         # to semantic passage search if no photo sighting exists.
         item_match = classify_item_question(cleaned)
         if item_match is not None:
             sightings = await self._items.list_by_key(actor.user_id, item_match.item_key)
             if sightings:
+                # Found photo sightings: return the newest one as primary + older ones for history.
                 latest = sightings[0]
                 _log.info(
                     "search_item_found",
@@ -157,6 +168,7 @@ class SearchService:
                     earlier_sightings=tuple(sightings[1:]),
                 )
 
+            # No photo sighting found: tell the user and also run semantic search as a fallback.
             ranked = await self._semantic_search(actor.user_id, cleaned)
             _log.info(
                 "search_item_not_found",
@@ -171,6 +183,7 @@ class SearchService:
                 items=tuple(ranked),
             )
 
+        # Step 4: General query -> run semantic vector search across the Patient's passages.
         ranked = await self._semantic_search(actor.user_id, cleaned)
         _log.info("search_semantic", user_hash=hash_user_id(actor.user_id), hits=len(ranked))
         if not ranked:
@@ -186,7 +199,8 @@ class SearchService:
         )
 
     async def _semantic_search(self, owner_id: UUID, query: str) -> list[RankedMemoryHit]:
-        # Fetch extra passage hits so deduplicating to one best passage per memory
+        """Run vector search, keep the best passage per memory, and hydrate metadata."""
+        # Fetch extra passage hits (3x top_k) so deduplicating to one best passage per memory
         # still leaves enough distinct memories for top_k.
         try:
             raw_hits = await self._index.search(
@@ -200,6 +214,7 @@ class SearchService:
         except Exception as exc:
             raise AiUnavailableError() from exc
 
+        # Keep only the highest-scoring passage for each memory above the relevance threshold.
         best_by_memory: dict[UUID, PassageHit] = {}
         for hit in raw_hits:
             if hit.score < self._min_relevance:
@@ -208,12 +223,14 @@ class SearchService:
             if existing is None or hit.score > existing.score:
                 best_by_memory[hit.memory_id] = hit
 
+        # Sort distinct memories by score descending and cap at top_k.
         ordered_best = sorted(best_by_memory.values(), key=lambda h: h.score, reverse=True)[
             : self._top_k
         ]
         if not ordered_best:
             return []
 
+        # Batch-fetch the memory documents, passage texts, and author display names.
         memories_by_id = await self._memories.get_many(
             owner_id, [h.memory_id for h in ordered_best]
         )
@@ -224,6 +241,7 @@ class SearchService:
             {m.author_id for m in memories_by_id.values()}
         )
 
+        # Assemble the final ranked hit objects, falling back to "Former user" if deleted.
         results: list[RankedMemoryHit] = []
         for hit in ordered_best:
             mem = memories_by_id.get(hit.memory_id)

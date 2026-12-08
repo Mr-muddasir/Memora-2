@@ -7,6 +7,7 @@ class CareLinkApiRepository implements CareLinkRepository {
   const new({required this._dio});
   final Dio _dio;
 
+  /// `GET /api/v1/links` — lists all care links (pending, active, ended) for the signed-in user.
   @override
   Future<List<CareLinkItem>> listLinks() {
     return _guard(() async {
@@ -19,6 +20,7 @@ class CareLinkApiRepository implements CareLinkRepository {
     });
   }
 
+  /// `POST /api/v1/links` — doctor/caretaker sends a link request to a patient's email.
   @override
   Future<String> sendRequest(String patientEmail) {
     return _guard(() async {
@@ -31,12 +33,15 @@ class CareLinkApiRepository implements CareLinkRepository {
     });
   }
 
+  /// `POST /api/v1/links/{id}/accept` — patient accepts a pending care link.
   @override
   Future<CareLinkItem> accept(String linkId) => _postAction(linkId, 'accept');
 
+  /// `POST /api/v1/links/{id}/decline` — patient declines a pending care link.
   @override
   Future<CareLinkItem> decline(String linkId) => _postAction(linkId, 'decline');
 
+  /// `POST /api/v1/links/{id}/end` — either party ends an active link or cancels a pending one.
   @override
   Future<CareLinkItem> endOrCancel(String linkId) => _postAction(linkId, 'end');
 

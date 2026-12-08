@@ -1,4 +1,11 @@
-"""Search and spoken-query recognition routes (PRD §8, §8.1, FR-M4-02/06, FR-M5-03..13)."""
+"""Search and spoken-query recognition routes (PRD §8, §8.1, FR-M4-02/06, FR-M5-03..13).
+
+Provides two Patient-facing endpoints:
+1. `POST /search` — answers natural-language memory searches and "where is my X?"
+   item-location questions.
+2. `POST /search/voice` — converts a short spoken audio clip into editable text
+   using Whisper so the user can confirm or edit it before searching.
+"""
 
 from __future__ import annotations
 
@@ -27,15 +34,21 @@ _SearchRateLimit = Depends(rate_limit("search"))
 
 
 class SearchRequest(BaseModel):
+    """Natural-language search query submitted by a Patient."""
+
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=1000)
 
 
 class VoiceRecognitionResponse(BaseModel):
+    """Recognized text returned from a short spoken audio clip."""
+
     recognized_text: str
 
 
 class RankedHitResponse(BaseModel):
+    """Single semantic/keyword search match pointing to a passage inside a memory."""
+
     memory_id: UUID
     type: MemoryType
     created_at: datetime
@@ -48,6 +61,7 @@ class RankedHitResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, hit: RankedMemoryHit) -> RankedHitResponse:
+        """Convert an internal `RankedMemoryHit` into an API response item."""
         return cls(
             memory_id=hit.memory_id,
             type=hit.memory_type,
@@ -62,6 +76,8 @@ class RankedHitResponse(BaseModel):
 
 
 class ItemSightingResponse(BaseModel):
+    """Recorded location sighting of a personal item (e.g., keys, glasses)."""
+
     item_id: UUID
     memory_id: UUID
     item_name: str
@@ -73,6 +89,7 @@ class ItemSightingResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, s: ItemSighting) -> ItemSightingResponse:
+        """Convert an internal `ItemSighting` record into an API response item."""
         return cls(
             item_id=s.item_id,
             memory_id=s.memory_id,
@@ -99,6 +116,7 @@ class SearchResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, outcome: SearchOutcome) -> SearchResponse:
+        """Convert a `SearchOutcome` (ranked hits, item sightings, or empty) to JSON."""
         return cls(
             kind=outcome.kind,
             query=outcome.query,
@@ -116,11 +134,13 @@ class SearchResponse(BaseModel):
 
 
 def _search_service(request: Request) -> SearchService:
+    """Pull the shared `SearchService` instance from `app.state`."""
     svc: SearchService = request.app.state.search_service
     return svc
 
 
 def _speech_service(request: Request) -> SpeechService:
+    """Pull the shared `SpeechService` instance from `app.state`."""
     svc: SpeechService = request.app.state.speech_service
     return svc
 
@@ -132,6 +152,7 @@ async def search_memories(
     service: Annotated[SearchService, Depends(_search_service)],
 ) -> SearchResponse:
     """Search a Patient's memories by natural-language query or item-location question."""
+    # `SearchService` checks Patient role, routes item questions vs semantic search, and ranks hits.
     outcome = await service.search(actor, query_text=body.text)
     return SearchResponse.from_domain(outcome)
 
@@ -144,6 +165,7 @@ async def recognize_voice_query(
     duration_s: Annotated[float | None, Form()] = None,
 ) -> VoiceRecognitionResponse:
     """Synchronously transcribe a spoken query/place label for user confirmation (FR-M4-06)."""
+    # Read the uploaded audio bytes, validate length/format, and run Whisper speech-to-text.
     raw_bytes = await file.read()
     recognized = await service.recognize_short_speech(
         actor,

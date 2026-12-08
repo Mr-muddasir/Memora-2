@@ -31,12 +31,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     super.dispose();
   }
 
+  /// Populates edit fields with current values and reveals the inline edit form.
   void _startEditing(String currentName, String currentEmail) {
     _name.text = currentName;
     _email.text = currentEmail;
     setState(() => _editing = true);
   }
 
+  /// Saves modified name/email via [AuthController] (only sends email if it actually changed).
   Future<void> _saveEdit(String currentEmail) async {
     final newName = _name.text.trim();
     final newEmail = _email.text.trim();
@@ -50,6 +52,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  /// Two-step confirmation flow before permanently deleting the user's account.
   Future<void> _confirmDelete() async {
     final step1 = await ConfirmDialog.show(
       context,
@@ -124,6 +127,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   const SizedBox(height: MemoraSpacing.md),
                 ],
+                // User identity summary card (initials avatar, name, email, and role badge).
                 Container(
                   padding: const EdgeInsets.all(MemoraSpacing.lg),
                   decoration: BoxDecoration(
@@ -164,6 +168,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: MemoraSpacing.xl),
+                // Inline edit form when editing, or "Edit name or email" trigger button.
                 if (_editing) ...[
                   AppTextField(label: 'Full name', controller: _name),
                   const SizedBox(height: MemoraSpacing.md),
@@ -198,6 +203,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     onPressed: () => _startEditing(name, email),
                   ),
                 const SizedBox(height: MemoraSpacing.md),
+                // Navigation shortcuts (Care links, About/Privacy) and account actions (Log out, Delete).
                 AppButton(
                   label: 'Care links',
                   variant: AppButtonVariant.secondary,
@@ -206,6 +212,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   onPressed: () => context.push(AppRoutes.linksFor(role)),
                 ),
                 const SizedBox(height: MemoraSpacing.md),
+                // Navigation shortcuts (Care links, About/Privacy) and account actions (Log out, Delete).
                 AppButton(
                   label: 'About and privacy',
                   variant: AppButtonVariant.secondary,
@@ -240,7 +247,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 }
 
-/// S-29 About & Privacy screen (PRD §11.3, §21, DESIGN.md §8).
+/// S-29 About & Privacy screen.
+///
+/// Displays static plain-English banners for the medical disclaimer, AI accuracy
+/// notice, notification reliability note, and data-sharing privacy notice.
 class AboutScreen extends StatelessWidget {
   const new({super.key});
 

@@ -32,6 +32,7 @@ class OwnerScopedMongoRepository:
     """Base repository that enforces `owner_id` on every MongoDB operation."""
 
     def __init__(self, collection: AsyncCollection[dict[str, Any]]) -> None:
+        """Bind this repository to a specific MongoDB collection."""
         self._collection = collection
 
     @staticmethod
@@ -43,10 +44,12 @@ class OwnerScopedMongoRepository:
                 if key == "owner_id":
                     raise ValidationFailedError("owner_id cannot be overridden in extra filter.")
                 query[key] = val
+        # Set `owner_id` last so no caller-supplied filter can ever widen the scope.
         query["owner_id"] = str(owner_id)
         return query
 
     async def _find_one(self, owner_id: UUID, doc_id: UUID) -> dict[str, Any] | None:
+        """Fetch a single document by `_id` within `owner_id`'s partition."""
         return await self._collection.find_one(self._scoped_filter(owner_id, {"_id": str(doc_id)}))
 
     async def _find_many(
@@ -57,6 +60,7 @@ class OwnerScopedMongoRepository:
         sort: list[tuple[str, int]] | None = None,
         limit: int = 20,
     ) -> list[dict[str, Any]]:
+        """Query up to `limit` documents for `owner_id` matching `extra`."""
         cursor = self._collection.find(self._scoped_filter(owner_id, extra))
         if sort:
             cursor = cursor.sort(sort)
@@ -64,6 +68,7 @@ class OwnerScopedMongoRepository:
         return await cursor.to_list(length=limit)
 
     async def _insert_one(self, owner_id: UUID, document: dict[str, Any]) -> None:
+        """Insert a document while forcing `owner_id` to the given owner UUID."""
         doc = dict(document)
         doc["owner_id"] = str(owner_id)
         await self._collection.insert_one(doc)
@@ -74,6 +79,7 @@ class OwnerScopedMongoRepository:
         doc_id: UUID,
         update: Mapping[str, Any],
     ) -> int:
+        """Update a single document owned by `owner_id` and return modified count."""
         result = await self._collection.update_one(
             self._scoped_filter(owner_id, {"_id": str(doc_id)}),
             update,
@@ -81,6 +87,7 @@ class OwnerScopedMongoRepository:
         return int(result.modified_count)
 
     async def _delete_one(self, owner_id: UUID, doc_id: UUID) -> int:
+        """Delete a single document owned by `owner_id` and return deleted count."""
         result = await self._collection.delete_one(
             self._scoped_filter(owner_id, {"_id": str(doc_id)})
         )

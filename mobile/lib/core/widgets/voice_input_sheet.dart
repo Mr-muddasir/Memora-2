@@ -11,11 +11,16 @@ import 'package:memora/core/widgets/app_button.dart';
 import 'package:memora/core/widgets/app_text_field.dart';
 import 'package:memora/core/widgets/notice_banner.dart';
 
-/// Callback that sends a recorded audio clip to speech-to-text and returns the recognized text.
+/// Callback that uploads a recorded audio clip for speech-to-text and returns the recognized string.
 typedef SpeechRecognizerCallback = Future<String> Function(RecordedClip clip);
 
-/// Reusable voice input sheet: record -> transcribe -> show editable text -> confirm
-/// (PRD §11.3, §12.3, FR-M3-04, FR-M4-02, 03, 06, 07).
+/// Reusable voice-to-text modal (bottom sheet on phones, dialog on tablets).
+///
+/// Guides the user through:
+/// 1. Checking microphone permission (showing Settings instructions if denied)
+/// 2. Recording up to [maxSeconds] with a live timer
+/// 3. Sending the clip to [onRecognize] for transcription
+/// 4. Letting the user review/edit the recognized text before confirming.
 class VoiceInputSheet extends ConsumerStatefulWidget {
   const new({
     required this.title,
@@ -86,6 +91,7 @@ class _VoiceInputSheetState extends ConsumerState<VoiceInputSheet> {
     super.dispose();
   }
 
+  /// Checks mic permission, starts recording, and auto-stops once `maxSeconds` is reached.
   Future<void> _start() async {
     setState(() => _errorMessage = null);
     final allowed = await _recorder.hasPermission();
@@ -111,6 +117,7 @@ class _VoiceInputSheetState extends ConsumerState<VoiceInputSheet> {
     });
   }
 
+  /// Stops recording, runs `widget.onRecognize`, and moves to the editable review stage.
   Future<void> _stopAndRecognize() async {
     _timer?.cancel();
     setState(() => _stage = _VoiceInputStage.recognizing);

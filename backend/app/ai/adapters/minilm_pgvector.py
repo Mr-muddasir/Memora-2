@@ -24,6 +24,7 @@ _EXPECTED_DIM = 384
 
 
 def _format_pgvector(values: Sequence[float]) -> str:
+    """Serialize a 384-dim float vector into pgvector's `[0.1,0.2,...]` text literal."""
     if len(values) != _EXPECTED_DIM:
         raise ValueError(f"Expected {_EXPECTED_DIM}-dim embedding, got {len(values)}")
     return "[" + ",".join(f"{v:.6f}" for v in values) + "]"
@@ -40,6 +41,7 @@ class MiniLmPgvectorSemanticIndex:
         max_concurrent: int = 4,
         breaker: CircuitBreaker | None = None,
     ) -> None:
+        """Configure the Postgres session factory, model name, concurrency cap, and breaker."""
         self._sessions = session_factory
         self._model_name = model_name
         self._semaphore = asyncio.Semaphore(max_concurrent)
@@ -48,22 +50,27 @@ class MiniLmPgvectorSemanticIndex:
         self._load_lock = asyncio.Lock()
 
     async def _ensure_encoder(self) -> Any:
+        """Lazy-load the SentenceTransformer model once per process under an async lock."""
         if self._encoder is not None:
             return self._encoder
         async with self._load_lock:
             if self._encoder is None:
+                # Offload blocking model weights loading to a worker thread.
                 self._encoder = await asyncio.to_thread(self._load_sync)
                 _log.info("embedding_model_loaded", model=self._model_name)
         return self._encoder
 
     def _load_sync(self) -> Any:
+        """Synchronous helper that imports and initializes SentenceTransformer on CPU."""
         from sentence_transformers import SentenceTransformer  # noqa: PLC0415
 
         return SentenceTransformer(self._model_name, device="cpu")
 
     async def _embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """Encode texts into L2-normalized 384-dim vectors, bounded by `_semaphore`."""
         encoder = await self._ensure_encoder()
         async with self._semaphore:
+            # `normalize_embeddings=True` makes pgvector cosine distance match 1 - dot product.
             matrix = await asyncio.to_thread(
                 encoder.encode,
                 list(texts),
@@ -80,8 +87,10 @@ class MiniLmPgvectorSemanticIndex:
     ) -> None:
         """Embed passages with MiniLM and atomically replace rows in `passage_embeddings`."""
         async def _run() -> None:
+            # Compute embeddings outside/before the DB transaction writes.
             vectors = await self._embed([p.text for p in passages]) if passages else []
             async with self._sessions() as session:
+                # Delete stale vectors for this memory first, then insert the new ones.
                 await session.execute(
                     text(
                         "DELETE FROM passage_embeddings "
@@ -121,9 +130,12 @@ class MiniLmPgvectorSemanticIndex:
             return []
 
         async def _run() -> list[PassageHit]:
+            # Embed the user's query string into a 384-dim vector.
             q_vec = _format_pgvector((await self._embed([query]))[0])
             # Fetch extra candidate passages so best-passage-per-memory still fills top_k.
             candidate_limit = max(top_k * 4, 20)
+            # `<=>` is pgvector's cosine distance operator (0 = identical, 2 = opposite),
+            # so `1 - distance` gives cosine similarity in [-1, 1].
             if allowed_memory_ids is None:
                 stmt = text(
                     "SELECT passage_id, memory_id, "

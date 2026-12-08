@@ -42,6 +42,7 @@ class _CareLinksScreenState extends ConsumerState<CareLinksScreen> {
     super.dispose();
   }
 
+  /// Validates patient email and sends a care link invite (doctor/caretaker only).
   Future<void> _sendRequest() async {
     final email = _patientEmail.text.trim();
     setState(() => _emailError = email.contains('@') ? null : 'Enter a valid email address.');
@@ -50,6 +51,7 @@ class _CareLinksScreenState extends ConsumerState<CareLinksScreen> {
     if (ok) _patientEmail.clear();
   }
 
+  /// Shows a confirmation dialog before ending an active link or canceling a pending request.
   Future<void> _confirmEnd(CareLinkItem link, {required bool isCancel}) async {
     final confirmed = await ConfirmDialog.show(
       context,
@@ -88,6 +90,7 @@ class _CareLinksScreenState extends ConsumerState<CareLinksScreen> {
     UserRole role,
     double pad,
   ) {
+    // 1. Initial loading skeleton.
     if (state.loading && state.links.isEmpty) {
       return Padding(
         padding: EdgeInsets.all(pad),
@@ -103,6 +106,7 @@ class _CareLinksScreenState extends ConsumerState<CareLinksScreen> {
       );
     }
 
+    // 2. Full-screen error/offline fallback when no cached links exist.
     if (state.error != null && state.links.isEmpty) {
       return ErrorState(
         message: state.error!.message,
@@ -115,6 +119,7 @@ class _CareLinksScreenState extends ConsumerState<CareLinksScreen> {
     final pending = state.pending;
     final active = state.active;
 
+    // 3. Pull-to-refresh list with optional invite form, pending requests, and active links.
     return RefreshIndicator(
       onRefresh: () => ref.read(careLinksControllerProvider.notifier).load(),
       child: ListView(
@@ -197,6 +202,7 @@ class _CareLinksScreenState extends ConsumerState<CareLinksScreen> {
   }
 }
 
+/// Card shown to doctors and caretakers to invite a patient by email.
 class _SendRequestCard extends StatelessWidget {
   const new({
     required this.controller,
@@ -243,6 +249,8 @@ class _SendRequestCard extends StatelessWidget {
   }
 }
 
+/// Card for a pending link: patients see Accept/Decline + data visibility bullets;
+/// doctors/caretakers see a Cancel button.
 class _PendingLinkCard extends StatelessWidget {
   const new({
     required this.link,
@@ -330,6 +338,7 @@ class _PendingLinkCard extends StatelessWidget {
   }
 }
 
+/// Card for an active link showing the linked person's name, role, start time, and End link action.
 class _ActiveLinkCard extends StatelessWidget {
   const new({
     required this.link,

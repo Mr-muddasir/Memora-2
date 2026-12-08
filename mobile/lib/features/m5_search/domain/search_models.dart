@@ -2,7 +2,11 @@ import 'package:memora/core/device/audio_services.dart';
 import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/features/m3_memories/domain/memory_models.dart';
 
-/// Discriminator for the four response shapes returned by `/api/v1/search`.
+/// Discriminator for the four response shapes returned by `POST /api/v1/search`:
+/// - `results`: ranked list of matching memory passages
+/// - `empty`: no matching memories found
+/// - `itemAnswer`: structured "where was my item last seen" answer + earlier sightings
+/// - `itemNotFound`: no photo of the requested item, optionally with related text hits
 enum SearchResultKind { results, empty, itemAnswer, itemNotFound }
 
 /// A single ranked memory match returned for a general text/voice search query.

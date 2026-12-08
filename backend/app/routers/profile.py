@@ -1,4 +1,9 @@
-"""Profile, LLM consent, and account deletion routes (PRD §8, FR-M1-15..20, FR-M5-21)."""
+"""Profile, LLM consent, and account deletion routes (PRD §8, FR-M1-15..20, FR-M5-21).
+
+Allows the authenticated user to view and edit their profile, grant explicit
+consent for cloud LLM Q&A features (Patients only), and permanently delete
+their account.
+"""
 
 from __future__ import annotations
 
@@ -25,16 +30,21 @@ class UpdateProfileRequest(BaseModel):
 
 
 class UpdateProfileResponse(BaseModel):
+    """Updated profile plus a flag indicating whether an email change awaits verification."""
+
     profile: ProfileResponse
     email_change_pending: bool
 
 
 class DeleteAccountRequest(BaseModel):
+    """Explicit confirmation payload required before deleting an account."""
+
     model_config = ConfigDict(extra="forbid")
     confirm: bool
 
 
 def _auth_service(request: Request) -> AuthService:
+    """Pull the shared `AuthService` instance from `app.state`."""
     svc: AuthService = request.app.state.auth_service
     return svc
 
@@ -45,6 +55,7 @@ async def get_profile(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> ProfileResponse:
     """Return the authenticated user's profile."""
+    # Load the caller's profile using the user ID from their verified JWT.
     profile = await service.get_profile(actor.user_id)
     return ProfileResponse.from_domain(profile)
 
@@ -56,6 +67,7 @@ async def update_profile(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> UpdateProfileResponse:
     """Update display name and/or initiate a verified email change."""
+    # Apply the name update immediately; any new email triggers a verification flow first.
     profile, pending = await service.update_profile(
         actor,
         name=body.name,
@@ -73,6 +85,7 @@ async def record_llm_consent(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> ProfileResponse:
     """Record the Patient's explicit consent to use cloud LLM Q&A features."""
+    # Service checks that the caller is a Patient and timestamps `llm_consent_at`.
     profile = await service.record_llm_consent(actor)
     return ProfileResponse.from_domain(profile)
 
@@ -84,5 +97,6 @@ async def delete_account(
     service: Annotated[AuthService, Depends(_auth_service)],
 ) -> dict[str, str]:
     """Permanently delete the caller's account and owned data (requires `confirm=true`)."""
+    # Service verifies `confirm=True`, revokes auth, and schedules background data cleanup.
     await service.delete_account(actor, confirm=body.confirm)
     return {"status": "deleted"}

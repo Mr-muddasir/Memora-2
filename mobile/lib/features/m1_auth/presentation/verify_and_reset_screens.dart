@@ -9,7 +9,10 @@ import 'package:memora/core/widgets/app_text_field.dart';
 import 'package:memora/core/widgets/notice_banner.dart';
 import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 
-/// S-03 Verify Email screen (FR-M1-02, FR-M1-03, FR-M1-06).
+/// S-03 Verify Email screen shown while [AuthState.session] is [UnverifiedSession].
+///
+/// Reminds the user to click the link in their email and lets them resend it
+/// or return to the login screen.
 class VerifyEmailScreen extends ConsumerWidget {
   const new({super.key});
 
@@ -74,7 +77,10 @@ class VerifyEmailScreen extends ConsumerWidget {
   }
 }
 
-/// S-04 Forgot Password screen (FR-M1-13, no account enumeration).
+/// S-04 Forgot Password screen.
+///
+/// Requests a password-reset email without revealing whether an account exists
+/// for the entered address (prevents account enumeration).
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const new({super.key});
 

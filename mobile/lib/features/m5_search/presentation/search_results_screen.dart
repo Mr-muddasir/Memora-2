@@ -35,6 +35,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
   @override
   void initState() {
     super.initState();
+    // If opened with a pre-filled `?q=...` query (e.g. from Patient Home), execute search immediately.
     if (widget.initialQuery.trim().isNotEmpty) {
       unawaited(
         Future.microtask(
@@ -52,6 +53,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     super.dispose();
   }
 
+  /// Opens [VoiceInputSheet] to record a spoken query, updates the text box, and runs search.
   Future<void> _onMicTap() async {
     final recognized = await VoiceInputSheet.show(
       context,
@@ -96,6 +98,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     );
   }
 
+  /// Renders loading skeletons, error state, prompt state, or one of the 4 [SearchResultKind] views.
   Widget _buildBody(BuildContext context, SearchState state) {
     if (state.loading) {
       return const Column(
@@ -152,6 +155,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
   }
 }
 
+/// Renders the ranked list of matching memory passages returned for a general search.
 class _ResultsList extends StatelessWidget {
   const new({required this.hits, required this.onOpenMemory});
 
@@ -171,6 +175,7 @@ class _ResultsList extends StatelessWidget {
   }
 }
 
+/// Renders the "no photo of this item" notice plus any related text memories if present.
 class _ItemNotFoundView extends StatelessWidget {
   const new({required this.outcome, required this.onOpenMemory});
 
@@ -208,6 +213,7 @@ class _ItemNotFoundView extends StatelessWidget {
   }
 }
 
+/// Renders a structured item-location answer (latest sighting card + earlier sightings list).
 class _ItemAnswerView extends StatelessWidget {
   const new({required this.outcome, required this.onOpenMemory});
 
@@ -317,6 +323,7 @@ class _ItemAnswerView extends StatelessWidget {
   }
 }
 
+/// Card showing a single ranked search hit with type icon, timestamp, matching passage, and author.
 class _SearchHitCard extends StatelessWidget {
   const new({required this.hit, required this.onTap});
 

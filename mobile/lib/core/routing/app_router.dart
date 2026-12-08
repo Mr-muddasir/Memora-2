@@ -21,23 +21,28 @@ import 'package:memora/features/m3_memories/presentation/memory_editors.dart';
 import 'package:memora/features/m3_memories/presentation/voice_recorder_screen.dart';
 import 'package:memora/features/m5_search/presentation/search_results_screen.dart';
 
-/// Matches backend `Role` enum (FR-M1-01, FR-M1-10).
+/// User roles matching the backend `Role` enum.
+///
+/// Determines which home shell and sub-routes a signed-in user can access.
 enum UserRole { patient, doctor, caretaker }
 
-/// Minimal auth session state used by the router guard.
+/// Minimal auth session state watched by [GoRouter] to enforce route guards.
 sealed class AuthSession {
   const new();
 }
 
+/// No user is currently signed in; only public auth routes and `/about` are allowed.
 final class UnauthenticatedSession extends AuthSession {
   const new();
 }
 
+/// User registered or tried logging in without verifying their email; locked to `/verify-email`.
 final class UnverifiedSession extends AuthSession {
   const new({required this.email});
   final String email;
 }
 
+/// Signed-in and verified user; locked to their own role's route prefix (`/patient`, `/doctor`, or `/caretaker`).
 final class AuthenticatedSession extends AuthSession {
   const new({
     required this.userId,
@@ -50,7 +55,7 @@ final class AuthenticatedSession extends AuthSession {
   final String name;
 }
 
-/// Named route paths and role-prefixed path helpers for GoRouter navigation.
+/// Named route paths and role-prefixed path helpers used across the app.
 abstract final class AppRoutes {
   static const login = '/login';
   static const register = '/register';
@@ -62,16 +67,21 @@ abstract final class AppRoutes {
   static const caretakerHome = '/caretaker';
   static const gallery = '/gallery';
 
+  /// Returns the base home path for a given [UserRole].
   static String homeFor(UserRole role) => switch (role) {
         UserRole.patient => patientHome,
         UserRole.doctor => doctorHome,
         UserRole.caretaker => caretakerHome,
       };
 
+  /// Returns the role-scoped Care Links path (e.g. `/patient/links`).
   static String linksFor(UserRole role) => '${homeFor(role)}/links';
+
+  /// Returns the role-scoped Profile path (e.g. `/doctor/profile`).
   static String profileFor(UserRole role) => '${homeFor(role)}/profile';
 }
 
+// Routes accessible without being signed in.
 const Set<String> _publicAuthRoutes = {
   AppRoutes.login,
   AppRoutes.register,
@@ -79,11 +89,14 @@ const Set<String> _publicAuthRoutes = {
   AppRoutes.about,
 };
 
-/// Pure redirect function so it can be unit-tested exhaustively (PRD §11.1).
-/// Enforces:
-/// - unauthenticated -> /login (except public auth routes & /about, and /gallery in debug)
-/// - unverified -> /verify-email (except /about)
-/// - authenticated -> own role subtree + /about only (cross-role deep links redirected home)
+/// Pure redirect function evaluated on every navigation or auth state change.
+///
+/// Rules enforced:
+/// - `/gallery` is open in debug mode for inspecting UI components; `/about` is always open.
+/// - [UnauthenticatedSession]: only public auth routes are allowed; anything else redirects to `/login`.
+/// - [UnverifiedSession]: forces the user onto `/verify-email`.
+/// - [AuthenticatedSession]: ensures the user stays inside their own role's subtree
+///   (e.g. a patient cannot deep-link into `/doctor/...` and is redirected to `/patient`).
 String? resolveRouteRedirect({
   required AuthSession session,
   required String location,
@@ -105,6 +118,7 @@ String? resolveRouteRedirect({
   };
 }
 
+/// Allows navigation if [location] belongs to [role]'s home prefix; otherwise redirects home.
 String? _guardRoleRoute(UserRole role, String location) {
   final prefix = AppRoutes.homeFor(role);
   if (location == prefix || location.startsWith('$prefix/')) {
@@ -113,13 +127,14 @@ String? _guardRoleRoute(UserRole role, String location) {
   return prefix;
 }
 
-/// Builds the application [GoRouter] wired to [sessionListenable] for auth and role guards.
+/// Builds the application [GoRouter] wired to [sessionListenable] for reactive auth & role guards.
 GoRouter createAppRouter({
   required ValueListenable<AuthSession> sessionListenable,
   String? initialLocation,
 }) {
   return GoRouter(
     initialLocation: initialLocation ?? AppRoutes.login,
+    // Re-evaluates `redirect` automatically whenever `sessionListenable` notifies listeners.
     refreshListenable: sessionListenable,
     redirect: (_, state) => resolveRouteRedirect(
       session: sessionListenable.value,
@@ -131,6 +146,7 @@ GoRouter createAppRouter({
       GoRoute(path: AppRoutes.verifyEmail, builder: (_, _) => const VerifyEmailScreen()),
       GoRoute(path: AppRoutes.forgotPassword, builder: (_, _) => const ForgotPasswordScreen()),
       GoRoute(path: AppRoutes.about, builder: (_, _) => const AboutScreen()),
+      // Mount a separate route subtree per role so URLs and permissions stay isolated.
       ..._roleSubtree(UserRole.patient),
       ..._roleSubtree(UserRole.doctor),
       ..._roleSubtree(UserRole.caretaker),
@@ -143,6 +159,8 @@ GoRouter createAppRouter({
   );
 }
 
+/// Builds the nested route subtree (`/patient/...`, `/doctor/...`, or `/caretaker/...`)
+/// containing shared routes (links, profile, memory detail) plus role-specific editors.
 List<RouteBase> _roleSubtree(UserRole role) {
   final base = AppRoutes.homeFor(role);
   return [
@@ -197,7 +215,8 @@ List<RouteBase> _roleSubtree(UserRole role) {
   ];
 }
 
-/// Role-specific navigation shell hosting Home/Patients, Add (patient), Care links, and Profile tabs.
+/// Role-specific navigation shell (bottom nav on phone, rail on tablet) hosting
+/// Home/Patients, Add memory (patient only), Care links, and Profile tabs.
 class _RoleShellHome extends ConsumerStatefulWidget {
   const new({required this.role});
   final UserRole role;
@@ -209,8 +228,10 @@ class _RoleShellHome extends ConsumerStatefulWidget {
 class _RoleShellHomeState extends ConsumerState<_RoleShellHome> {
   int _index = 0;
 
+  /// Handles patient tab taps. Tab index 1 ("Add") opens the Add Memory bottom sheet
+  /// instead of switching tabs, then pushes the chosen memory editor screen.
   Future<void> _onPatientNavSelected(int index) async {
-    // Index 1 is the primary "Add" action (S-06, PRD §11.1).
+    // Index 1 is the primary "Add" action rather than a persistent tab.
     if (index == 1) {
       final choice = await AddMemorySheet.show(context);
       if (choice == null || !mounted) return;
@@ -243,12 +264,14 @@ class _RoleShellHomeState extends ConsumerState<_RoleShellHome> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final role = widget.role;
+    // Doctors and caretakers get a subtle top role-color strip to distinguish their workspace.
     final stripColor = switch (role) {
       UserRole.patient => null,
       UserRole.doctor => c.doctor,
       UserRole.caretaker => c.caretaker,
     };
 
+    // Patient shell: 4 destinations (Home, Add action, Care Links, Profile).
     if (role == UserRole.patient) {
       const destinations = [
         AdaptiveDestination(label: 'Home', icon: AppIconName.home),
@@ -269,6 +292,7 @@ class _RoleShellHomeState extends ConsumerState<_RoleShellHome> {
       );
     }
 
+    // Doctor / Caretaker shell: 3 destinations (Patients placeholder, Care links, Profile).
     const destinations = [
       AdaptiveDestination(label: 'Patients', icon: AppIconName.user),
       AdaptiveDestination(label: 'Care links', icon: AppIconName.links),
@@ -291,6 +315,7 @@ class _RoleShellHomeState extends ConsumerState<_RoleShellHome> {
   }
 }
 
+/// Temporary landing tab for doctors and caretakers until linked patient dashboards are added.
 class _MemberPatientsPlaceholder extends StatelessWidget {
   const new({required this.role});
   final UserRole role;

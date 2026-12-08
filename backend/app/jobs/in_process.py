@@ -23,9 +23,11 @@ class InProcessMemoryJobScheduler:
     """Schedules `process_memory` and `execute_delete_memory` asynchronously."""
 
     def __init__(self, *, eager: bool = False) -> None:
+        """Initialize the scheduler; `eager=True` runs jobs inline for tests."""
         self._eager = eager
         self._process_fn: MemoryTaskFn | None = None
         self._delete_fn: MemoryTaskFn | None = None
+        # Track active `asyncio.Task` objects so shutdown can wait for them cleanly.
         self._pending: set[asyncio.Task[None]] = set()
 
     def bind(
@@ -49,15 +51,18 @@ class InProcessMemoryJobScheduler:
         await self._dispatch(self._delete_fn, owner_id, memory_id)
 
     async def _dispatch(self, fn: MemoryTaskFn, owner_id: UUID, memory_id: UUID) -> None:
+        """Run the task immediately if `eager`, or spawn a tracked background task."""
         if self._eager:
             await fn(owner_id, memory_id)
             return
         task = asyncio.create_task(self._safe_run(fn, owner_id, memory_id))
         self._pending.add(task)
+        # Automatically remove the task from `_pending` once it finishes.
         task.add_done_callback(self._pending.discard)
 
     @staticmethod
     async def _safe_run(fn: MemoryTaskFn, owner_id: UUID, memory_id: UUID) -> None:
+        """Execute a background job and log exceptions instead of crashing the event loop."""
         try:
             await fn(owner_id, memory_id)
         except Exception as exc:  # noqa: BLE001

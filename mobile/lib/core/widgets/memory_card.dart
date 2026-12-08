@@ -6,7 +6,11 @@ import 'package:memora/core/theme/tokens.dart';
 import 'package:memora/core/widgets/status_chip.dart';
 import 'package:memora/features/m3_memories/domain/memory_models.dart';
 
-/// Card showing one memory in a list (DESIGN.md §7, FR-M10-02, FR-M3-23).
+/// Summary card representing a single memory item on Patient Home or Search Results.
+///
+/// Displays a leading type icon, memory type label, 2-line preview snippet,
+/// formatted timestamp, optional author attribution (for consultation records),
+/// and a [StatusChip] showing whether AI indexing is Processing, Ready, or Failed.
 class MemoryCard extends StatelessWidget {
   const new({
     required this.memory,

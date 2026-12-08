@@ -25,6 +25,7 @@ class SpeechService:
         recognizer: SpeechRecognizer,
         max_query_seconds: int = 30,
     ) -> None:
+        """Store the Whisper speech recognizer and maximum clip duration."""
         self._recognizer = recognizer
         self._max_query_seconds = max_query_seconds
 
@@ -36,15 +37,18 @@ class SpeechService:
         declared_duration_s: float | None = None,
     ) -> str:
         """Transcribe short spoken input (<= 30 s) for a Patient (FR-M4-02, 03, 06)."""
+        # Only Patients use voice search / spoken place labels.
         if actor.role is not Role.PATIENT:
             raise AccessDeniedError()
 
+        # Verify audio size, magic-byte format (WAV/M4A/WebM/MP3/OGG), and <= 30s duration.
         validated = validate_audio_bytes(
             audio_bytes,
             max_seconds=self._max_query_seconds,
             declared_duration_s=declared_duration_s,
         )
         try:
+            # Run Whisper synchronously so the user gets text back immediately to confirm.
             result = await self._recognizer.transcribe(audio_bytes, mime_type=validated.mime_type)
         except NoSpeechRecognizedError:
             raise
@@ -58,6 +62,7 @@ class SpeechService:
             )
             raise AiUnavailableError() from exc
 
+        # Clean whitespace and reject empty/silent clips with a friendly error.
         cleaned = normalize_text(result.text)
         if not cleaned:
             raise NoSpeechRecognizedError()

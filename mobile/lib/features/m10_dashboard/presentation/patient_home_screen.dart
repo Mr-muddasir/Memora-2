@@ -62,13 +62,14 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
     super.dispose();
   }
 
+  /// Triggers infinite-scroll pagination when the user nears the bottom of the feed.
   void _onScroll() {
     if (_scrollController.position.extentAfter < 240) {
       unawaited(ref.read(patientMemoriesControllerProvider.notifier).loadMore());
     }
   }
 
-  /// Starts or stops a 3-second poll timer while any memory is still processing.
+  /// Starts or stops a 3-second poll timer while any memory is still processing on the server.
   void _syncPolling() {
     final hasProcessing = ref.read(patientMemoriesControllerProvider).hasProcessing;
     if (hasProcessing && (_pollTimer == null || !_pollTimer!.isActive)) {
@@ -86,6 +87,7 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
     }
   }
 
+  /// Opens the chosen memory creation screen and starts polling if a new memory was created.
   Future<void> _openAddChoice(AddMemoryChoice choice) async {
     switch (choice) {
       case AddMemoryChoice.textNote:
@@ -108,6 +110,7 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
     }
   }
 
+  /// Navigates to the Search Results screen with the typed query.
   Future<void> _openSearch(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
@@ -116,6 +119,7 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
     );
   }
 
+  /// Opens [VoiceInputSheet] to record a spoken query, fills the search bar, and runs search.
   Future<void> _openVoiceSearch() async {
     final recognized = await VoiceInputSheet.show(
       context,
@@ -196,6 +200,7 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
     );
   }
 
+  /// Opens a memory detail view: inline in the right pane on tablets, or pushed on phones.
   void _openMemory(MemoryItem item, WindowClass wClass) {
     if (wClass == WindowClass.expanded) {
       setState(() => _selectedMemoryId = item.memoryId);
@@ -373,6 +378,7 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
       ),
     );
 
+    // Compact/medium screens show the single-column feed; expanded (tablet) shows a two-pane master-detail view.
     if (wClass != WindowClass.expanded) {
       return Scaffold(body: SafeArea(child: listPane));
     }
@@ -396,6 +402,7 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
     );
   }
 
+/// Builds the memories sliver in one of 4 states: loading skeletons, error, empty, or paginated list.
   Widget _buildMemorySliver(
     BuildContext context,
     MemoriesListState memState,
@@ -479,6 +486,7 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
   }
 }
 
+/// Horizontal quick-add shortcut button (Note, Voice, Photo, Transcript) on Patient Home.
 class _QuickAddTile extends StatelessWidget {
   const new({
     required this.label,
@@ -611,6 +619,7 @@ class _OverviewCard extends StatelessWidget {
   }
 }
 
+/// Horizontal chip bar allowing the patient to combine type, date-range, and item filters.
 class _FilterBar extends StatelessWidget {
   const new({
     required this.filter,

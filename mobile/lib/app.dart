@@ -8,7 +8,7 @@ import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/core/theme/app_theme.dart';
 import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 
-/// Root application widget configuring theme, localization, and auth-aware GoRouter.
+/// Root application widget that configures themes, localization, and auth-aware routing.
 class MemoraApp extends ConsumerStatefulWidget {
   const new({super.key});
 
@@ -17,6 +17,7 @@ class MemoraApp extends ConsumerStatefulWidget {
 }
 
 class _MemoraAppState extends ConsumerState<MemoraApp> {
+  // Cached router instance so widget rebuilds do not recreate navigation history.
   GoRouter? _router;
 
   @override
@@ -27,8 +28,10 @@ class _MemoraAppState extends ConsumerState<MemoraApp> {
 
   @override
   Widget build(BuildContext context) {
+    // Watch the auth session listenable so GoRouter automatically re-runs its
+    // redirect guards whenever the user logs in, verifies email, or logs out.
     final sessionListenable = ref.watch(sessionListenableProvider);
-    // Keep one GoRouter instance across widget rebuilds; auth changes notify it via sessionListenable.
+    // Lazily create a single GoRouter instance across widget rebuilds.
     _router ??= createAppRouter(sessionListenable: sessionListenable);
 
     return MaterialApp.router(

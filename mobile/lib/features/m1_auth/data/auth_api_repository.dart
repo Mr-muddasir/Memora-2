@@ -4,13 +4,14 @@ import 'package:memora/core/network/token_storage.dart';
 import 'package:memora/core/routing/app_router.dart';
 import 'package:memora/features/m1_auth/domain/auth_models.dart';
 
-/// Dio implementation of [AuthRepository] talking to `/api/v1`.
+/// Concrete [AuthRepository] that calls the `/api/v1/auth/*`, `/profile`, and `/account` endpoints.
 class AuthApiRepository implements AuthRepository {
   const new({required this._dio, required this._tokenStorage});
 
   final Dio _dio;
   final TokenStorage _tokenStorage;
 
+  /// `POST /api/v1/auth/register` — creates a new unverified account with the chosen role.
   @override
   Future<UserProfile> register({
     required String name,
@@ -34,6 +35,7 @@ class AuthApiRepository implements AuthRepository {
     });
   }
 
+  /// `POST /api/v1/auth/resend-verification` — asks the backend to re-send the verification email.
   @override
   Future<String> resendVerification({required String email}) {
     return _guard(() async {
@@ -45,6 +47,7 @@ class AuthApiRepository implements AuthRepository {
     });
   }
 
+  /// `POST /api/v1/auth/login` — exchanges credentials for JWT tokens and saves them securely.
   @override
   Future<UserProfile> login({
     required String email,
@@ -57,6 +60,7 @@ class AuthApiRepository implements AuthRepository {
       );
       final body = res.data!;
       final tokens = AuthTokenPair.fromJson(body['tokens']! as Map<String, Object?>);
+      // Persist access + refresh tokens in encrypted storage before returning the profile.
       await _tokenStorage.saveTokens(
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
@@ -65,6 +69,7 @@ class AuthApiRepository implements AuthRepository {
     });
   }
 
+  /// `POST /api/v1/auth/logout` — revokes server session (best-effort) and wipes local tokens.
   @override
   Future<void> logout() async {
     try {
@@ -76,6 +81,7 @@ class AuthApiRepository implements AuthRepository {
     }
   }
 
+  /// `POST /api/v1/auth/password-reset` — triggers a password reset email without leaking whether the email exists.
   @override
   Future<String> requestPasswordReset({required String email}) {
     return _guard(() async {
@@ -88,6 +94,7 @@ class AuthApiRepository implements AuthRepository {
     });
   }
 
+  /// `GET /api/v1/profile` — fetches the currently signed-in user's profile.
   @override
   Future<UserProfile> getProfile() {
     return _guard(() async {
@@ -96,6 +103,7 @@ class AuthApiRepository implements AuthRepository {
     });
   }
 
+  /// `PATCH /api/v1/profile` — updates name and/or email (email changes stay pending until verified).
   @override
   Future<ProfileUpdateResult> updateProfile({String? name, String? email}) {
     return _guard(() async {
@@ -114,6 +122,7 @@ class AuthApiRepository implements AuthRepository {
     });
   }
 
+  /// `DELETE /api/v1/account` — permanently deletes the user's account and clears local tokens.
   @override
   Future<void> deleteAccount() async {
     await _guard(() async {

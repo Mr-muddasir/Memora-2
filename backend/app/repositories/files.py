@@ -48,6 +48,7 @@ class LocalFileStorage:
         self._root.mkdir(parents=True, exist_ok=True)
 
     def _resolve(self, key: str) -> Path:
+        """Validate key format and ensure resolved path stays strictly inside `_root`."""
         if not _SAFE_KEY.fullmatch(key):
             raise ValidationFailedError("Invalid storage reference.")
         target = (self._root / key).resolve()
@@ -56,22 +57,26 @@ class LocalFileStorage:
         return target
 
     async def put(self, key: str, data: bytes, *, content_type: str) -> None:
+        """Write binary bytes to a validated path under `_root`."""
         _ = content_type
         target = self._resolve(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
 
     async def get(self, key: str) -> bytes:
+        """Read binary bytes for `key`, raising 404 if the file is missing."""
         target = self._resolve(key)
         if not target.is_file():
             raise NotFoundError()
         return target.read_bytes()
 
     async def delete(self, key: str) -> None:
+        """Delete a single stored file if it exists (idempotent)."""
         target = self._resolve(key)
         target.unlink(missing_ok=True)
 
     async def delete_for_owner(self, owner_id: UUID) -> None:
+        """Remove all stored files belonging to `owner_id` across every bucket."""
         uid = str(owner_id)
         for bucket_dir in self._root.iterdir():
             if bucket_dir.is_dir():
@@ -100,6 +105,7 @@ class SupabaseFileStorage:
         self._http = http
 
     async def put(self, key: str, data: bytes, *, content_type: str) -> None:
+        """Upload binary data to a private Supabase Storage bucket."""
         if not _SAFE_KEY.fullmatch(key):
             raise ValidationFailedError("Invalid storage reference.")
         res = await self._http.post(
@@ -111,6 +117,7 @@ class SupabaseFileStorage:
         res.raise_for_status()
 
     async def get(self, key: str) -> bytes:
+        """Download binary data from a private Supabase Storage bucket."""
         if not _SAFE_KEY.fullmatch(key):
             raise ValidationFailedError("Invalid storage reference.")
         res = await self._http.get(
@@ -122,11 +129,13 @@ class SupabaseFileStorage:
         return res.content
 
     async def delete(self, key: str) -> None:
+        """Delete a single object from Supabase Storage."""
         if not _SAFE_KEY.fullmatch(key):
             return
         await self._http.delete(f"{self._base}/object/{key}", headers=self._headers, timeout=15.0)
 
     async def delete_for_owner(self, owner_id: UUID) -> None:
+        """List and batch-delete all objects under `owner_id/` in every configured bucket."""
         uid = str(owner_id)
         for bucket in self._buckets:
             res = await self._http.post(

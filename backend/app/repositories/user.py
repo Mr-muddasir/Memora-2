@@ -36,6 +36,7 @@ class PostgresProfileRepository:
     """Async SQLAlchemy 2.x repository using strictly parameterized queries."""
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        """Store the async SQLAlchemy session factory."""
         self._sessions = session_factory
 
     async def create(self, *, user_id: UUID, name: str, role: Role, created_at: datetime) -> None:
@@ -86,6 +87,7 @@ class PostgresProfileRepository:
         """Batch-resolve display names for a set of user IDs (avoids N+1 lookups)."""
         if not user_ids:
             return {}
+        # Expanding bindparam lets SQLAlchemy safely bind a variable-length `IN (...)` list.
         stmt = text("SELECT user_id, name FROM profiles WHERE user_id IN :ids").bindparams(
             bindparam("ids", expanding=True)
         )

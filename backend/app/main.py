@@ -1,4 +1,10 @@
-"""FastAPI application factory (PRD §5, §8, §13)."""
+"""FastAPI application factory (PRD §5, §8, §13).
+
+This is the composition root of the backend. `create_app()` builds the FastAPI
+instance, connects to Postgres, MongoDB, and Redis during startup (`lifespan`),
+wires all adapters, repositories, and services onto `app.state`, installs
+security/rate-limit/logging middleware, and mounts all v1 API routers.
+"""
 
 from __future__ import annotations
 
@@ -65,6 +71,7 @@ API_V1_PREFIX = "/api/v1"
 
 
 def _build_rate_limits(settings: Settings) -> dict[str, RateLimit]:
+    """Parse human-readable rate-limit strings (e.g. '60/minute') into `RateLimit` rules."""
     return {
         "default": RateLimit.parse(settings.rate_limit_default),
         "auth": RateLimit.parse(settings.rate_limit_auth),
@@ -74,6 +81,7 @@ def _build_rate_limits(settings: Settings) -> dict[str, RateLimit]:
 
 
 def _build_token_verifier(settings: Settings, http: httpx.AsyncClient) -> TokenVerifier:
+    """Choose local HS256 JWT verification (dev/test) or Supabase JWKS verification."""
     if settings.auth_provider is AuthProviderName.LOCAL:
         assert settings.local_jwt_secret is not None  # noqa: S101
         return LocalTokenVerifier(
@@ -94,6 +102,7 @@ def _build_token_verifier(settings: Settings, http: httpx.AsyncClient) -> TokenV
 # Adapter factories below let the app swap local/fake implementations (for dev &
 # tests) with Supabase, Whisper, and pgvector/MiniLM via environment settings.
 def _build_auth_provider(settings: Settings, http: httpx.AsyncClient, clock: Clock) -> AuthProvider:
+    """Instantiate either the local in-memory/Postgres auth adapter or Supabase Auth."""
     if settings.auth_provider is AuthProviderName.LOCAL:
         assert settings.local_jwt_secret is not None  # noqa: S101
         return LocalAuthProvider(
@@ -113,6 +122,7 @@ def _build_auth_provider(settings: Settings, http: httpx.AsyncClient, clock: Clo
 
 
 def _build_file_storage(settings: Settings, http: httpx.AsyncClient) -> FileStorage:
+    """Instantiate either local disk file storage or Supabase Storage buckets."""
     if settings.storage_adapter is StorageAdapterName.LOCAL:
         return LocalFileStorage(settings.local_storage_dir)
     assert settings.supabase_url is not None  # noqa: S101
@@ -126,6 +136,7 @@ def _build_file_storage(settings: Settings, http: httpx.AsyncClient) -> FileStor
 
 
 def _build_speech_recognizer(settings: Settings) -> SpeechRecognizer:
+    """Instantiate either the deterministic fake or local Whisper with a circuit breaker."""
     if settings.speech_adapter is SpeechAdapterName.FAKE:
         return FakeSpeechRecognizer()
     return WhisperSpeechRecognizer(
@@ -141,6 +152,7 @@ def _build_speech_recognizer(settings: Settings) -> SpeechRecognizer:
 def _build_semantic_index(
     settings: Settings, session_factory: async_sessionmaker[AsyncSession]
 ) -> SemanticIndex:
+    """Instantiate either the fake semantic index or MiniLM + pgvector with a circuit breaker."""
     if settings.embed_adapter is EmbedAdapterName.FAKE:
         return FakeSemanticIndex()
     return MiniLmPgvectorSemanticIndex(
@@ -180,11 +192,13 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        """Manage startup (DB pools, HTTP client, service wiring) and graceful shutdown."""
         http_client = httpx.AsyncClient()
         owned_stores = create_data_stores(cfg) if stores is None else None
         active_stores = stores or owned_stores
         assert active_stores is not None  # noqa: S101
 
+        # Wire repositories, AI adapters, and services onto `app.state`.
         scheduler = _wire_app_state(
             app,
             cfg=cfg,
@@ -217,6 +231,7 @@ def create_app(
                 await owned_stores.close()
             _log.info("app_stopped")
 
+    # Disable interactive Swagger/OpenAPI docs in production for security.
     docs_url = None if cfg.is_production else "/docs"
     openapi_url = None if cfg.is_production else "/openapi.json"
     app = FastAPI(
@@ -253,6 +268,8 @@ def _wire_app_state(
     file_storage: FileStorage | None,
     eager_jobs: bool,
 ) -> InProcessMemoryJobScheduler:
+    """Build all repositories, AI adapters, and domain services and attach them to `app.state`."""
+    # Step 1: Construct low-level adapters (auth, Postgres, MongoDB, pgvector, Whisper, files).
     active_auth = auth_provider or _build_auth_provider(cfg, http_client, clock)
     active_profiles = profiles or PostgresProfileRepository(stores.pg_session_factory)
     active_links = care_links or PostgresCareLinkRepository(stores.pg_session_factory)
@@ -262,6 +279,7 @@ def _wire_app_state(
     active_speech = speech_recognizer or _build_speech_recognizer(cfg)
     active_files = file_storage or _build_file_storage(cfg, http_client)
 
+    # Step 2: Build AccessService, background job scheduler, and MemoryService (with circular bind).
     access_service = AccessService(active_links)
     scheduler = InProcessMemoryJobScheduler(eager=eager_jobs)
     memory_service = MemoryService(
@@ -286,6 +304,7 @@ def _wire_app_state(
         process_fn=memory_service.process_memory,
         delete_fn=memory_service.execute_delete_memory,
     )
+    # Step 3: Build the UserDeletionRunner that cascades account deletion across all stores.
     deleter = UserDeletionRunner(
         auth=active_auth,
         profiles=active_profiles,
@@ -294,6 +313,7 @@ def _wire_app_state(
         cleanup_hooks=(memory_service.cleanup_owner_data,),
     )
 
+    # Step 4: Expose services and helpers on `app.state` for FastAPI route dependencies.
     app.state.settings = cfg
     app.state.stores = stores
     app.state.readiness_checker = readiness_checker or stores
@@ -338,6 +358,7 @@ def _wire_app_state(
 
 
 def _install_middleware_and_routers(app: FastAPI, cfg: Settings) -> None:
+    """Register global error handlers, security/logging middleware, and v1 API routers."""
     register_error_handlers(app)
     if cfg.cors_origins:
         app.add_middleware(
@@ -347,10 +368,12 @@ def _install_middleware_and_routers(app: FastAPI, cfg: Settings) -> None:
             allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
         )
+    # Middleware wraps in reverse order of `add_middleware` calls: RequestContext runs outermost.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=cfg.max_request_mb * 1024 * 1024)
     app.add_middleware(SecurityHeadersMiddleware, hsts=cfg.is_production)
     app.add_middleware(RequestContextMiddleware)
 
+    # Mount health probes both under `/api/v1` and at root (`/health`, `/ready`).
     app.include_router(health_router, prefix=API_V1_PREFIX)
     app.include_router(health_router)
     app.include_router(auth_router, prefix=API_V1_PREFIX)

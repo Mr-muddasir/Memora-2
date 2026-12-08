@@ -9,7 +9,7 @@ final searchRepositoryProvider = Provider<SearchRepository>((ref) {
   return SearchApiRepository(dio: ref.watch(apiClientProvider));
 });
 
-/// Immutable UI state for a search query, loading indicator, and [SearchOutcome].
+/// Immutable UI state for search: current [query], [loading] flag, [outcome], and [error].
 class SearchState {
   const new({
     this.query = '',

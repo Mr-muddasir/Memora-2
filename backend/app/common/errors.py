@@ -69,6 +69,7 @@ def error_response(
     details: list[dict[str, str]] | None = None,
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
+    """Create a `JSONResponse` with the mapped HTTP status code and standard error JSON."""
     return JSONResponse(
         status_code=HTTP_STATUS[code], content=error_body(code, message, details), headers=headers
     )
@@ -84,12 +85,14 @@ def _validation_details(exc: RequestValidationError) -> list[dict[str, str]]:
 
 
 async def _on_domain_error(_request: Request, exc: Exception) -> JSONResponse:
+    """Translate any `DomainError` raised in services/domain into its HTTP status & JSON."""
     assert isinstance(exc, DomainError)  # noqa: S101  # registered only for DomainError
     _log.info("domain_error", code=exc.code.value)
     return error_response(exc.code, exc.message)
 
 
 async def _on_validation_error(_request: Request, exc: Exception) -> JSONResponse:
+    """Convert FastAPI/Pydantic 422 validation errors into our standard error envelope."""
     assert isinstance(exc, RequestValidationError)  # noqa: S101
     details = _validation_details(exc)
     _log.info("validation_error", fields=[d["field"] for d in details])
@@ -97,6 +100,7 @@ async def _on_validation_error(_request: Request, exc: Exception) -> JSONRespons
 
 
 async def _on_http_exception(_request: Request, exc: Exception) -> JSONResponse:
+    """Convert framework HTTP exceptions (e.g. 404 route not found) into our error envelope."""
     assert isinstance(exc, StarletteHTTPException)  # noqa: S101
     code, message = _HTTP_EXCEPTION_CODES.get(
         exc.status_code, (ErrorCode.INTERNAL, Messages.INTERNAL)
@@ -105,11 +109,13 @@ async def _on_http_exception(_request: Request, exc: Exception) -> JSONResponse:
 
 
 async def _on_unexpected(_request: Request, exc: Exception) -> JSONResponse:
+    """Catch-all handler: log full traceback server-side, return generic 500 to client."""
     _log.exception("unhandled_error", error_type=type(exc).__name__)
     return error_response(ErrorCode.INTERNAL, Messages.INTERNAL)
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    """Attach all four exception handlers to the FastAPI app instance."""
     app.add_exception_handler(DomainError, _on_domain_error)
     app.add_exception_handler(RequestValidationError, _on_validation_error)
     app.add_exception_handler(StarletteHTTPException, _on_http_exception)

@@ -31,6 +31,7 @@ class _TextNoteEditorScreenState extends ConsumerState<TextNoteEditorScreen> {
     super.dispose();
   }
 
+  /// Validates non-empty text and either creates a new note or updates `widget.existing`.
   Future<void> _save() async {
     final trimmed = _text.text.trim();
     if (trimmed.isEmpty) {
@@ -123,6 +124,7 @@ class _TranscriptEditorScreenState extends ConsumerState<TranscriptEditorScreen>
     super.dispose();
   }
 
+  /// Opens the OS file picker to select a `.txt` consultation transcript file.
   Future<void> _pickFile() async {
     final file = await ref.read(txtFilePickerProvider).pickTxtFile();
     if (file != null && mounted) {
@@ -133,6 +135,7 @@ class _TranscriptEditorScreenState extends ConsumerState<TranscriptEditorScreen>
     }
   }
 
+  /// Uploads either the selected `.txt` file or the pasted transcript text.
   Future<void> _save() async {
     final notifier = ref.read(patientMemoriesControllerProvider.notifier);
     if (_pickedFile != null) {
@@ -251,6 +254,7 @@ class _CareNoteEditorScreenState extends ConsumerState<CareNoteEditorScreen> {
     super.dispose();
   }
 
+  /// Validates non-empty text and creates or updates the doctor's care note.
   Future<void> _save() async {
     final trimmed = _text.text.trim();
     if (trimmed.isEmpty) {
@@ -346,6 +350,7 @@ class _VoiceTranscriptEditorScreenState
     super.dispose();
   }
 
+  /// Validates non-empty text and saves the edited voice transcript.
   Future<void> _save() async {
     final trimmed = _transcript.text.trim();
     if (trimmed.isEmpty) {

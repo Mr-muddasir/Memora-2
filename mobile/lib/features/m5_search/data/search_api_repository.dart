@@ -8,6 +8,7 @@ class SearchApiRepository implements SearchRepository {
   const new({required this.dio});
   final Dio dio;
 
+  /// `POST /api/v1/search` — runs semantic/keyword search or item-location lookup.
   @override
   Future<SearchOutcome> search(String queryText) {
     return _guard(() async {
@@ -19,6 +20,7 @@ class SearchApiRepository implements SearchRepository {
     });
   }
 
+  /// `POST /api/v1/search/voice` — uploads a recorded `.m4a` clip for speech-to-text transcription.
   @override
   Future<String> recognizeVoiceQuery(RecordedClip clip) {
     return _guard(() async {

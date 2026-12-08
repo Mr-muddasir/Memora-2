@@ -3,7 +3,9 @@ import 'package:memora/core/graphics/illustration.dart';
 import 'package:memora/core/theme/tokens.dart';
 import 'package:memora/core/widgets/app_button.dart';
 
-/// Shared empty state: illustration + title + sentence + optional primary action (DESIGN.md §7).
+/// Centered empty-state view with an illustration, heading, explanation, and optional CTA button.
+///
+/// Used when a list has no memories, no care links, or a search returns zero matches.
 class EmptyState extends StatelessWidget {
   const new({
     required this.illustration,
@@ -51,7 +53,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Shared error/offline state with plain-English message and Retry button (PRD §11.2).
+/// Full-screen error or offline view built on [EmptyState] with a plain-English message and Retry button.
 class ErrorState extends StatelessWidget {
   const new({
     required this.message,
@@ -76,7 +78,7 @@ class ErrorState extends StatelessWidget {
   }
 }
 
-/// Calm confirmation dialog for every delete action (PRD §11.1, DESIGN.md §7).
+/// Confirmation modal shown before destructive actions (deleting a memory, revoking a care link, etc.).
 class ConfirmDialog extends StatelessWidget {
   const new({
     required this.title,
@@ -149,7 +151,9 @@ class ConfirmDialog extends StatelessWidget {
   }
 }
 
-/// Soft pulsing skeleton block (DESIGN.md §7: 1.4 s opacity pulse, off when animations disabled).
+/// Soft pulsing placeholder block shown while lists or detail screens are loading.
+///
+/// Respects system "reduce motion" / disable animations settings.
 class SkeletonBox extends StatefulWidget {
   const new({
     required this.height,

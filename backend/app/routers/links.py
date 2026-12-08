@@ -1,4 +1,10 @@
-"""Care link routes (PRD §8, FR-M2-01..12, FR-BE-20)."""
+"""Care link routes (PRD §8, FR-M2-01..12, FR-BE-20).
+
+Care links connect a Patient with a Doctor or Caretaker. A Doctor or Caretaker
+initiates a link request by the Patient's email, and the Patient can accept,
+decline, or later end the link. Doctors and Caretakers can also cancel pending
+requests or end active links they belong to.
+"""
 
 from __future__ import annotations
 
@@ -18,11 +24,15 @@ router = APIRouter(prefix="/links", tags=["links"])
 
 
 class SendLinkRequest(BaseModel):
+    """Payload used by a Doctor or Caretaker to invite a Patient to link."""
+
     model_config = ConfigDict(extra="forbid")
     patient_email: EmailStr
 
 
 class SendLinkResponse(BaseModel):
+    """Neutral confirmation message returned after a link request is submitted."""
+
     message: str
 
 
@@ -43,6 +53,7 @@ class CareLinkResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, link: CareLink) -> CareLinkResponse:
+        """Convert a `CareLink` domain model and attach human-readable visibility rules."""
         return cls(
             link_id=link.link_id,
             patient_id=link.patient_id,
@@ -59,6 +70,7 @@ class CareLinkResponse(BaseModel):
 
 
 def _link_service(request: Request) -> CareLinkService:
+    """Pull the shared `CareLinkService` instance from `app.state`."""
     svc: CareLinkService = request.app.state.care_link_service
     return svc
 
@@ -74,7 +86,9 @@ async def send_link_request(
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> SendLinkResponse:
     """Allow a Doctor or Caretaker to request a care link with a Patient by email."""
+    # `get_current_actor` ensures a valid JWT; the service checks role & duplicate rules.
     msg = await service.send_request(actor, patient_email=str(body.patient_email))
+    # Return HTTP 202 with a neutral message so non-existent patient emails aren't leaked.
     return SendLinkResponse(message=msg)
 
 
@@ -84,6 +98,7 @@ async def list_links(
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> list[CareLinkResponse]:
     """List all care links where the authenticated user is either patient or member."""
+    # Fetch links belonging to the caller and attach each link's role-based visibility summary.
     links = await service.list_links(actor)
     return [CareLinkResponse.from_domain(link) for link in links]
 
@@ -95,6 +110,7 @@ async def accept_link(
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> CareLinkResponse:
     """Patient accepts a pending care link request, activating data sharing."""
+    # Service verifies the caller is the link's Patient and the link is currently pending.
     return CareLinkResponse.from_domain(await service.accept(actor, link_id))
 
 
@@ -105,6 +121,7 @@ async def decline_link(
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> CareLinkResponse:
     """Patient declines a pending care link request."""
+    # Service verifies the caller is the link's Patient and transitions the link to declined.
     return CareLinkResponse.from_domain(await service.decline(actor, link_id))
 
 
@@ -115,4 +132,5 @@ async def end_or_cancel_link(
     service: Annotated[CareLinkService, Depends(_link_service)],
 ) -> CareLinkResponse:
     """End an active care link (either party) or cancel a pending request (member)."""
+    # Service enforces who can cancel (member) vs end (either party) and records `ended_at`.
     return CareLinkResponse.from_domain(await service.end_or_cancel(actor, link_id))

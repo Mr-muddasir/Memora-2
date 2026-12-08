@@ -2,10 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/theme/tokens.dart';
 
-/// Visual tone for [NoticeBanner] (informational accent vs. neutral disclaimer).
+/// Visual tone for [NoticeBanner]: soft primary accent for tips/notices, or neutral surface for disclaimers.
 enum NoticeBannerVariant { info, disclaimer }
 
-/// Calm notice banner for AI notices, medical disclaimers and pending link alerts (DESIGN.md §7).
+/// Full-width calm banner used for AI answer notices, medical disclaimers,
+/// error alerts, and pending care-link notifications.
 class NoticeBanner extends StatelessWidget {
   const new({
     required this.text,

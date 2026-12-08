@@ -85,6 +85,7 @@ class AddMemorySheet extends StatelessWidget {
   }
 }
 
+/// Single selectable option row inside [AddMemorySheet].
 class _ChoiceRow extends StatelessWidget {
   const new({
     required this.icon,

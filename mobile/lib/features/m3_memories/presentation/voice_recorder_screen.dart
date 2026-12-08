@@ -62,6 +62,7 @@ class _VoiceNoteRecorderScreenState
     super.dispose();
   }
 
+  /// Checks mic permission, starts recording, subscribes to live audio levels, and auto-stops at `maxSeconds`.
   Future<void> _startRecording() async {
     final allowed = await _recorder.hasPermission();
     if (!allowed) {
@@ -92,6 +93,7 @@ class _VoiceNoteRecorderScreenState
     });
   }
 
+  /// Stops recording, reads the `.m4a` clip into memory, and transitions to preview/save mode.
   Future<void> _stopRecording() async {
     _timer?.cancel();
     unawaited(_levelSub?.cancel());
@@ -115,6 +117,7 @@ class _VoiceNoteRecorderScreenState
     }
   }
 
+  /// Discards the current recording (or cancels an active one) and resets to idle.
   Future<void> _discard() async {
     await _player.stop();
     if (_phase == _RecorderPhase.recording) {
@@ -130,6 +133,7 @@ class _VoiceNoteRecorderScreenState
     });
   }
 
+  /// Uploads the recorded voice clip via [PatientMemoriesController] and returns the created memory.
   Future<void> _save() async {
     final clip = _clip;
     if (clip == null) return;

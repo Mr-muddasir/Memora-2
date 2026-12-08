@@ -89,6 +89,7 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
     super.dispose();
   }
 
+  /// Fetches the latest memory record from the API.
   Future<void> _fetch() async {
     setState(() {
       _loading = true;
@@ -112,6 +113,7 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
     }
   }
 
+  /// Downloads and plays (or stops) the audio bytes for a voice note memory.
   Future<void> _toggleAudioPlayback(MemoryItem item) async {
     if (_playingAudio) {
       await _player.stop();
@@ -134,6 +136,7 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
     }
   }
 
+  /// Opens the appropriate editor screen for text notes, voice transcripts, or care notes.
   Future<void> _edit(MemoryItem item) async {
     MemoryItem? updated;
     if (item.kind == MemoryKind.textNote) {
@@ -170,6 +173,7 @@ class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
     }
   }
 
+  /// Asks for confirmation, stops audio playback, and deletes the memory.
   Future<void> _confirmDelete(MemoryItem item) async {
     final confirmed = await ConfirmDialog.show(
       context,

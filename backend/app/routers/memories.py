@@ -1,4 +1,10 @@
-"""Memory capture, listing, detail, edit, retry and deletion routes (PRD §8, M3 & M10)."""
+"""Memory capture, listing, detail, edit, retry and deletion routes (PRD §8, M3 & M10).
+
+Handles creating memories (text notes, voice recordings, transcripts, and
+doctor care notes), listing and filtering memories for a Patient, reading
+single memories or private voice audio, editing, deleting, and retrying failed
+background processing.
+"""
 
 from __future__ import annotations
 
@@ -23,23 +29,31 @@ _PREVIEW_CHARS = 180
 
 
 class CreateTextNoteRequest(BaseModel):
+    """Payload for a Patient creating a plain text memory."""
+
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1)
 
 
 class CreateTranscriptJsonRequest(BaseModel):
+    """JSON payload for saving a transcript (Patient self-capture or Caretaker for a Patient)."""
+
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1)
     patient_id: UUID | None = None
 
 
 class CreateCareNoteRequest(BaseModel):
+    """Payload for an actively linked Doctor writing a care note for a Patient."""
+
     model_config = ConfigDict(extra="forbid")
     patient_id: UUID
     text: str = Field(min_length=1)
 
 
 class UpdateMemoryRequest(BaseModel):
+    """Partial update payload for editing a memory's text or voice transcript."""
+
     model_config = ConfigDict(extra="forbid")
     text: str | None = None
     transcript: str | None = None
@@ -68,6 +82,8 @@ class MemoryResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, m: Memory, *, include_full: bool = True) -> MemoryResponse:
+        """Map a `Memory` domain object to the API schema, trimming preview text."""
+        # Build a short 180-char snippet from whichever text field is populated.
         source_text = m.text or m.transcript or m.place_label or ""
         preview = (
             source_text[:_PREVIEW_CHARS].rstrip() + "…"
@@ -96,6 +112,7 @@ class MemoryResponse(BaseModel):
 
 
 def _memory_service(request: Request) -> MemoryService:
+    """Pull the shared `MemoryService` instance from `app.state`."""
     svc: MemoryService = request.app.state.memory_service
     return svc
 
@@ -111,6 +128,7 @@ async def create_text_note(
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
     """Save a Patient's text note and enqueue passage indexing."""
+    # Service checks Patient role, stores the memory, and queues embedding generation.
     memory = await service.create_text_note(actor, text=body.text)
     return MemoryResponse.from_domain(memory)
 
@@ -127,7 +145,9 @@ async def create_voice_note(
     duration_s: Annotated[float | None, Form()] = None,
 ) -> MemoryResponse:
     """Store a Patient's voice recording and enqueue Whisper transcription + indexing."""
+    # Read uploaded audio bytes from the multipart form field.
     raw_bytes = await file.read()
+    # Service validates audio size/format/duration, saves to GridFS, and queues transcription.
     memory = await service.create_voice_note(
         actor,
         audio_bytes=raw_bytes,
@@ -148,6 +168,7 @@ async def create_transcript(
 ) -> MemoryResponse:
     """Accepts JSON (`{text, patient_id?}`) or multipart `.txt` (`file`, `patient_id?`)."""
     content_type = request.headers.get("content-type", "")
+    # Branch 1: JSON body containing raw transcript text (and optional patient_id).
     if content_type.startswith("application/json"):
         try:
             raw_json = await request.json()
@@ -159,6 +180,7 @@ async def create_transcript(
         )
         return MemoryResponse.from_domain(memory)
 
+    # Branch 2: Multipart form upload containing a `.txt` file (and optional patient_id).
     if content_type.startswith("multipart/form-data"):
         form = await request.form()
         raw_pid = form.get("patient_id")
@@ -173,6 +195,7 @@ async def create_transcript(
         if not isinstance(upload, StarletteUploadFile):
             raise ValidationFailedError("A .txt file is required.")
         raw_bytes = await upload.read()
+        # Service validates UTF-8 text and `.txt` metadata, then saves & queues indexing.
         memory = await service.create_transcript_from_txt(
             actor,
             patient_id=patient_id,
@@ -182,6 +205,7 @@ async def create_transcript(
         )
         return MemoryResponse.from_domain(memory)
 
+    # Reject any other Content-Type with HTTP 415 Unsupported Media Type.
     raise UnsupportedMediaError("Use application/json or multipart/form-data.")
 
 
@@ -196,6 +220,7 @@ async def create_care_note(
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
     """Allow an actively linked Doctor to create a care note for a Patient."""
+    # Service verifies Doctor role and active CareLink before persisting and indexing.
     memory = await service.create_care_note(actor, patient_id=body.patient_id, text=body.text)
     return MemoryResponse.from_domain(memory)
 
@@ -214,6 +239,7 @@ async def list_patient_memories(
     limit: Annotated[int | None, Query(ge=1, le=100)] = None,
 ) -> Page[MemoryResponse]:
     """List role-filtered memories for `patient_id` with cursor pagination."""
+    # Service enforces access policy (e.g., Caretakers only see transcripts) and filters.
     page = await service.list_patient_memories(
         actor,
         patient_id=patient_id,
@@ -224,6 +250,7 @@ async def list_patient_memories(
         cursor_token=cursor,
         limit=limit,
     )
+    # Omit full `text`/`transcript` in list responses to keep payloads small; send `preview`.
     return Page(
         items=[MemoryResponse.from_domain(m, include_full=False) for m in page.items],
         next_cursor=page.next_cursor,
@@ -237,6 +264,7 @@ async def get_memory(
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
     """Return full details of a single memory after access-policy verification."""
+    # Fetch memory and verify the caller is allowed to read this specific memory type.
     memory = await service.get_memory(actor, memory_id)
     return MemoryResponse.from_domain(memory, include_full=True)
 
@@ -248,6 +276,7 @@ async def get_memory_audio(
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> Response:
     """Stream the private audio recording for a voice note."""
+    # Verify read access, load raw audio bytes from GridFS, and return with MIME type.
     audio_bytes, media_type = await service.get_voice_audio(actor, memory_id)
     return Response(content=audio_bytes, media_type=media_type)
 
@@ -260,6 +289,7 @@ async def update_memory(
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
     """Edit a memory's text or voice transcript and trigger re-indexing."""
+    # Service checks edit permissions, updates MongoDB, and re-runs passage embedding.
     memory = await service.update_memory(
         actor, memory_id, text=body.text, transcript=body.transcript
     )
@@ -273,6 +303,7 @@ async def delete_memory(
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> dict[str, str]:
     """Schedule idempotent deletion of a memory and its passages, embeddings, and files."""
+    # Verify delete permission, mark memory deleting, and purge Postgres/GridFS artifacts.
     await service.delete_memory(actor, memory_id)
     return {"status": "deleting"}
 
@@ -284,5 +315,6 @@ async def retry_memory(
     service: Annotated[MemoryService, Depends(_memory_service)],
 ) -> MemoryResponse:
     """Re-enqueue background processing for a memory in `failed` status."""
+    # Reset status to `processing` and re-queue transcription/indexing.
     memory = await service.retry_memory(actor, memory_id)
     return MemoryResponse.from_domain(memory, include_full=True)

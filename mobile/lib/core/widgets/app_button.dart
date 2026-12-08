@@ -2,10 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/theme/tokens.dart';
 
-/// Visual hierarchy variants for [AppButton].
+/// Visual hierarchy variants for [AppButton] (primary solid, soft secondary, flat text, or red-bordered destructive).
 enum AppButtonVariant { primary, secondary, text, destructive }
 
-/// Shared button with ≥ 48 dp touch target (56 dp for primary/secondary/destructive).
+/// Reusable accessible button used across all screens.
+///
+/// Guarantees at least a 48 dp touch target (56 dp for primary/secondary/destructive),
+/// supports an optional leading icon, and can expand to full width (`expand: true`).
 class AppButton extends StatelessWidget {
   const new({
     required this.label,
@@ -25,10 +28,12 @@ class AppButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // Text buttons use 48 dp min height; action buttons use a taller 56 dp target for easier tapping.
     final minHeight = variant == AppButtonVariant.text
         ? MemoraSpacing.minTouchTarget
         : MemoraSpacing.primaryButtonHeight;
 
+    // Resolve background, foreground, and border based on the chosen button variant.
     final (bg, fg, side) = switch (variant) {
       AppButtonVariant.primary => (c.primary, c.onPrimary, BorderSide.none),
       AppButtonVariant.secondary => (c.primarySoft, c.onPrimarySoft, BorderSide.none),
@@ -81,7 +86,9 @@ class AppButton extends StatelessWidget {
   }
 }
 
-/// Icon-only button guaranteed to have a ≥ 48x48 dp touch target and semantic label.
+/// Circular icon-only button used for toolbar actions, mic buttons, and password visibility toggles.
+///
+/// Enforces a minimum 48x48 dp touch target and attaches a screen-reader [semanticLabel].
 class AppIconButton extends StatelessWidget {
   const new({
     required this.icon,

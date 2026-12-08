@@ -28,14 +28,17 @@ class AccessService:
     """Decides whether an actor may perform an action on a patient's data."""
 
     def __init__(self, links: ActiveLinkReader) -> None:
+        """Store the repository/reader used to check live care-link status."""
         self._links = links
 
     async def relationship(self, actor: Actor, patient_id: UUID) -> Relationship:
         """Work out how `actor` relates to `patient_id`."""
+        # A Patient only owns their own data; they never have access to another Patient.
         if actor.role is Role.PATIENT:
             if actor.user_id == patient_id:
                 return Relationship.OWNER
             return Relationship.NO_ACTIVE_LINK
+        # Doctors and Caretakers must have an Active CareLink with this Patient right now.
         if await self._links.has_active_link(patient_id, actor.user_id):
             return Relationship.ACTIVE_LINK
         return Relationship.NO_ACTIVE_LINK
@@ -49,6 +52,7 @@ class AccessService:
         endpoints narrow results with `author_filter()` where the grant is
         limited to own records.
         """
+        # Determine relationship fresh from Postgres, then consult the domain policy matrix.
         relationship = await self.relationship(actor, patient_id)
         if not can(actor.role, relationship, data_type, action, is_author=True):
             raise AccessDeniedError()
@@ -67,8 +71,10 @@ class AccessService:
 
         "Not yours" is reported exactly like "missing" so record ids cannot be probed.
         """
+        # Compute relationship and whether the caller originally authored this record.
         relationship = await self.relationship(actor, patient_id)
         is_author = author_id == actor.user_id
+        # Deny with 404 NotFound (not 403) so outsiders cannot probe whether a record ID exists.
         if not can(actor.role, relationship, data_type, action, is_author=is_author):
             raise NotFoundError()
         return relationship
@@ -76,6 +82,7 @@ class AccessService:
     @staticmethod
     def author_filter(actor: Actor, data_type: DataType, action: Action) -> UUID | None:
         """Return the author id a list query must filter by, or None for no filter."""
+        # If the role's grant is restricted to "own records", return their user_id to filter by.
         if requires_authorship(actor.role, data_type, action):
             return actor.user_id
         return None

@@ -108,6 +108,7 @@ class LocalAuthProvider:
         return email.strip().lower()
 
     async def register(self, *, email: str, password: str) -> AuthIdentity:
+        """Hash password with Argon2id, store unverified user, and issue verification token."""
         norm = self._norm(email)
         if norm in self._by_email:
             raise ConflictError(Messages.EMAIL_ALREADY_REGISTERED)
@@ -170,6 +171,7 @@ class LocalAuthProvider:
         self._by_email[user.email] = uid
 
     async def login(self, *, email: str, password: str) -> tuple[AuthIdentity, AuthTokens]:
+        """Verify Argon2id password hash, enforce email verification, and mint JWT pair."""
         uid = self._by_email.get(self._norm(email))
         if uid is None:
             raise UnauthenticatedError(Messages.INVALID_CREDENTIALS)
@@ -184,6 +186,7 @@ class LocalAuthProvider:
         return AuthIdentity(user_id=uid, email=user.email, email_verified=True), tokens
 
     async def refresh(self, *, refresh_token: str) -> AuthTokens:
+        """Consume a single-use refresh token and issue a rotated access/refresh pair."""
         uid = self._refresh_tokens.pop(refresh_token, None)
         if uid is None or uid not in self._by_id:
             raise UnauthenticatedError()
@@ -254,6 +257,7 @@ class LocalAuthProvider:
                     store.pop(tok, None)
 
     def _issue_tokens(self, user_id: UUID) -> AuthTokens:
+        """Sign an HS256 access JWT and record a new opaque refresh token."""
         now = self._clock.now()
         exp = now + timedelta(seconds=self._access_ttl_s)
         access = jwt.encode(
@@ -290,6 +294,7 @@ class SupabaseAuthProvider:
         self._http = http
 
     async def register(self, *, email: str, password: str) -> AuthIdentity:
+        """Call Supabase `/auth/v1/signup` to create the user and send verification email."""
         res = await self._http.post(
             f"{self._base}/signup",
             headers=self._headers,
@@ -316,6 +321,7 @@ class SupabaseAuthProvider:
         )
 
     async def login(self, *, email: str, password: str) -> tuple[AuthIdentity, AuthTokens]:
+        """Exchange email/password for Supabase JWTs; map unconfirmed emails to 403."""
         res = await self._http.post(
             f"{self._base}/token?grant_type=password",
             headers=self._headers,

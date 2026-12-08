@@ -1,14 +1,24 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Persists access and refresh tokens only in encrypted platform storage (NFR-SEC-10).
+/// Contract for persisting JWT access and refresh tokens securely on the device.
+///
+/// Abstracted behind an interface so tests can swap in an in-memory fake while
+/// production uses encrypted platform storage (Keychain on iOS, Keystore on Android).
 abstract interface class TokenStorage {
+  /// Reads the short-lived JWT access token, or null if not logged in.
   Future<String?> readAccessToken();
+
+  /// Reads the long-lived refresh token used to obtain a new access token.
   Future<String?> readRefreshToken();
+
+  /// Saves both tokens atomically after login or token refresh.
   Future<void> saveTokens({required String accessToken, required String refreshToken});
+
+  /// Deletes both stored tokens on logout or when refresh fails.
   Future<void> clear();
 }
 
-/// [TokenStorage] implementation backed by [FlutterSecureStorage].
+/// Production [TokenStorage] backed by [FlutterSecureStorage] encrypted storage.
 class SecureTokenStorage implements TokenStorage {
   new([FlutterSecureStorage? storage])
       : _storage = storage ?? const FlutterSecureStorage();
@@ -29,12 +39,14 @@ class SecureTokenStorage implements TokenStorage {
     required String accessToken,
     required String refreshToken,
   }) async {
+    // Persist both tokens under dedicated keys in encrypted storage.
     await _storage.write(key: _accessKey, value: accessToken);
     await _storage.write(key: _refreshKey, value: refreshToken);
   }
 
   @override
   Future<void> clear() async {
+    // Remove both keys so no stale credentials remain after sign-out.
     await _storage.delete(key: _accessKey);
     await _storage.delete(key: _refreshKey);
   }

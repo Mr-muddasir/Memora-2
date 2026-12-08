@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/theme/tokens.dart';
 
-/// Text field with label above, 56 dp minimum height, clear 1.5 dp border,
-/// and accessible error text with an info icon (DESIGN.md §7).
+/// Standard labeled text input used across auth forms, memory editors, and invite dialogs.
+///
+/// Renders a clear label above the input box, a high-contrast 1.5 dp border
+/// (2 dp when focused), and an inline error row with an info icon when [errorText] is set.
 class AppTextField extends StatelessWidget {
   const new({
     required this.label,
