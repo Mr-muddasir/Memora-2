@@ -1,0 +1,80 @@
+"""Owner-scoped MongoDB repository for `text_passages` (PRD §7.2, FR-M4-08/09)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
+from uuid import UUID
+
+from pymongo.asynchronous.collection import AsyncCollection
+
+from app.domain.models import TextPassage
+from app.repositories.base import OwnerScopedMongoRepository
+
+
+class PassageRepository(Protocol):
+    async def replace_for_memory(
+        self, owner_id: UUID, memory_id: UUID, passages: Sequence[TextPassage]
+    ) -> None: ...
+
+    async def list_for_memory(self, owner_id: UUID, memory_id: UUID) -> list[TextPassage]: ...
+
+    async def delete_for_memory(self, owner_id: UUID, memory_id: UUID) -> int: ...
+
+    async def delete_all_for_owner(self, owner_id: UUID) -> int: ...
+
+
+def _doc_to_passage(doc: Mapping[str, Any]) -> TextPassage:
+    rep = doc.get("representation_ref")
+    return TextPassage(
+        passage_id=UUID(str(doc["_id"])),
+        owner_id=UUID(str(doc["owner_id"])),
+        memory_id=UUID(str(doc["memory_id"])),
+        position=int(doc["position"]),
+        text=str(doc["text"]),
+        representation_ref=UUID(str(rep)) if rep else None,
+    )
+
+
+class MongoPassageRepository(OwnerScopedMongoRepository):
+    def __init__(self, collection: AsyncCollection[dict[str, Any]]) -> None:
+        super().__init__(collection)
+
+    async def ensure_indexes(self) -> None:
+        await self._collection.create_index([("owner_id", 1), ("memory_id", 1), ("position", 1)])
+
+    async def replace_for_memory(
+        self, owner_id: UUID, memory_id: UUID, passages: Sequence[TextPassage]
+    ) -> None:
+        await self.delete_for_memory(owner_id, memory_id)
+        for p in passages:
+            await self._insert_one(
+                owner_id,
+                {
+                    "_id": str(p.passage_id),
+                    "memory_id": str(memory_id),
+                    "position": p.position,
+                    "text": p.text,
+                    "representation_ref": (
+                        str(p.representation_ref) if p.representation_ref else None
+                    ),
+                },
+            )
+
+    async def list_for_memory(self, owner_id: UUID, memory_id: UUID) -> list[TextPassage]:
+        docs = await self._find_many(
+            owner_id,
+            {"memory_id": str(memory_id)},
+            sort=[("position", 1)],
+            limit=1000,
+        )
+        return [_doc_to_passage(d) for d in docs]
+
+    async def delete_for_memory(self, owner_id: UUID, memory_id: UUID) -> int:
+        res = await self._collection.delete_many(
+            self._scoped_filter(owner_id, {"memory_id": str(memory_id)})
+        )
+        return int(res.deleted_count)
+
+    async def delete_all_for_owner(self, owner_id: UUID) -> int:
+        return await self._delete_all_for_owner(owner_id)

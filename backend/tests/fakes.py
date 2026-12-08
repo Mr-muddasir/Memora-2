@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
+import tempfile
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI
 
+from app.ai.fakes import FakeSemanticIndex
 from app.common.clock import FixedClock
+from app.common.pagination import Cursor
 from app.common.rate_limit import MemoryCounterStore, RateLimit, RateLimiter
 from app.common.security import LocalTokenVerifier
 from app.config import Settings
 from app.domain.care_link_state import OPEN_STATUSES
-from app.domain.enums import LinkStatus, Role
+from app.domain.enums import LinkStatus, MemoryStatus, Role
 from app.domain.errors import ConflictError, Messages
-from app.domain.models import CareLink, Profile
+from app.domain.models import CareLink, Memory, Profile, TextPassage
 from app.main import create_app
 from app.repositories.auth_provider import LocalAuthProvider
+from app.repositories.files import LocalFileStorage
+from app.repositories.memory import MemoryListQuery
 
 
 class InMemoryProfileRepository:
@@ -39,6 +46,9 @@ class InMemoryProfileRepository:
         if item is None:
             return None
         return replace(item, email=email) if email else item
+
+    async def get_names_by_ids(self, user_ids: Collection[UUID]) -> dict[UUID, str]:
+        return {uid: self._items[uid].name for uid in user_ids if uid in self._items}
 
     async def update_name(self, user_id: UUID, name: str) -> None:
         item = self._items[user_id]
@@ -131,6 +141,160 @@ class InMemoryCareLinkRepository:
         return count
 
 
+class InMemoryMemoryRepository:
+    def __init__(self) -> None:
+        self._items: dict[UUID, Memory] = {}
+
+    async def create(self, memory: Memory) -> None:
+        self._items[memory.memory_id] = memory
+
+    async def get(self, owner_id: UUID, memory_id: UUID) -> Memory | None:
+        m = self._items.get(memory_id)
+        if m is None or m.owner_id != owner_id:
+            return None
+        return m
+
+    async def find_by_id_unscoped_owner(self, memory_id: UUID) -> UUID | None:
+        m = self._items.get(memory_id)
+        return m.owner_id if m is not None else None
+
+    async def list_for_owner(
+        self, owner_id: UUID, query: MemoryListQuery
+    ) -> tuple[list[Memory], Cursor | None]:
+        effective = (
+            (frozenset({query.memory_type}) & query.allowed_types)
+            if query.memory_type is not None
+            else query.allowed_types
+        )
+        matched: list[Memory] = []
+        for m in self._items.values():
+            if m.owner_id != owner_id or m.memory_type not in effective:
+                continue
+            if (
+                query.consultation_author_id is not None
+                and m.memory_type.is_consultation_record
+                and m.author_id != query.consultation_author_id
+            ):
+                continue
+            if query.date_from is not None and m.created_at < query.date_from:
+                continue
+            if query.date_to is not None and m.created_at > query.date_to:
+                continue
+            if query.item_name and query.item_name.strip().lower() not in m.search_text.lower():
+                continue
+            if query.cursor is not None:
+                c = query.cursor
+                if (m.created_at, str(m.memory_id)) >= (c.at, str(c.id)):
+                    continue
+            matched.append(m)
+
+        matched.sort(key=lambda m: (m.created_at, str(m.memory_id)), reverse=True)
+        page = matched[: query.limit]
+        next_cursor = (
+            Cursor(at=page[-1].created_at, id=page[-1].memory_id)
+            if len(matched) > query.limit and page
+            else None
+        )
+        return page, next_cursor
+
+    async def update_processing_result(
+        self,
+        owner_id: UUID,
+        memory_id: UUID,
+        *,
+        status: MemoryStatus,
+        search_text: str,
+        updated_at: datetime,
+        error_code: str | None = None,
+        transcript: str | None = None,
+    ) -> None:
+        m = await self.get(owner_id, memory_id)
+        if m is None:
+            return
+        self._items[memory_id] = replace(
+            m,
+            status=status,
+            search_text=search_text,
+            updated_at=updated_at,
+            error_code=error_code,
+            transcript=transcript if transcript is not None else m.transcript,
+        )
+
+    async def update_text(
+        self,
+        owner_id: UUID,
+        memory_id: UUID,
+        *,
+        text: str | None,
+        transcript: str | None,
+        search_text: str,
+        status: MemoryStatus,
+        updated_at: datetime,
+    ) -> None:
+        m = await self.get(owner_id, memory_id)
+        if m is None:
+            return
+        self._items[memory_id] = replace(
+            m,
+            text=text if text is not None else m.text,
+            transcript=transcript if transcript is not None else m.transcript,
+            search_text=search_text,
+            status=status,
+            error_code=None,
+            updated_at=updated_at,
+        )
+
+    async def set_status(
+        self,
+        owner_id: UUID,
+        memory_id: UUID,
+        *,
+        status: MemoryStatus,
+        updated_at: datetime,
+        error_code: str | None = None,
+    ) -> None:
+        m = await self.get(owner_id, memory_id)
+        if m is None:
+            return
+        self._items[memory_id] = replace(
+            m, status=status, updated_at=updated_at, error_code=error_code
+        )
+
+    async def delete(self, owner_id: UUID, memory_id: UUID) -> int:
+        m = await self.get(owner_id, memory_id)
+        if m is None:
+            return 0
+        del self._items[memory_id]
+        return 1
+
+    async def delete_all_for_owner(self, owner_id: UUID) -> int:
+        to_del = [mid for mid, m in self._items.items() if m.owner_id == owner_id]
+        for mid in to_del:
+            del self._items[mid]
+        return len(to_del)
+
+
+class InMemoryPassageRepository:
+    def __init__(self) -> None:
+        self._by_memory: dict[tuple[UUID, UUID], list[TextPassage]] = {}
+
+    async def replace_for_memory(
+        self, owner_id: UUID, memory_id: UUID, passages: Sequence[TextPassage]
+    ) -> None:
+        self._by_memory[(owner_id, memory_id)] = sorted(passages, key=lambda p: p.position)
+
+    async def list_for_memory(self, owner_id: UUID, memory_id: UUID) -> list[TextPassage]:
+        return list(self._by_memory.get((owner_id, memory_id), ()))
+
+    async def delete_for_memory(self, owner_id: UUID, memory_id: UUID) -> int:
+        removed = self._by_memory.pop((owner_id, memory_id), [])
+        return len(removed)
+
+    async def delete_all_for_owner(self, owner_id: UUID) -> int:
+        keys = [k for k in self._by_memory if k[0] == owner_id]
+        return sum(len(self._by_memory.pop(k)) for k in keys)
+
+
 class _HealthyReadiness:
     async def check_readiness(self) -> dict[str, bool]:
         return {"postgres": True, "mongodb": True, "redis": True}
@@ -140,6 +304,7 @@ def build_in_memory_app(
     settings: Settings,
     *,
     max_pending_requests: int = 20,
+    storage_dir: Path | None = None,
 ) -> tuple[FastAPI, LocalAuthProvider, InMemoryProfileRepository, InMemoryCareLinkRepository]:
     """Assemble the real FastAPI app backed by in-memory repos for fast API tests."""
     cfg = settings.model_copy(update={"max_pending_link_requests": max_pending_requests})
@@ -155,6 +320,11 @@ def build_in_memory_app(
     )
     profiles = InMemoryProfileRepository()
     links = InMemoryCareLinkRepository(profiles)
+    memories = InMemoryMemoryRepository()
+    passages = InMemoryPassageRepository()
+    semantic_index = FakeSemanticIndex()
+    files = LocalFileStorage(storage_dir or Path(tempfile.mkdtemp(prefix="memora_test_")))
+
     limiter = RateLimiter(
         MemoryCounterStore(),
         {
@@ -172,6 +342,14 @@ def build_in_memory_app(
         auth_provider=auth_provider,
         profiles=profiles,
         care_links=links,
+        memories=memories,
+        passages=passages,
+        semantic_index=semantic_index,
+        file_storage=files,
+        eager_jobs=True,
         clock=clock,
     )
+    app.state.test_memories = memories
+    app.state.test_passages = passages
+    app.state.test_clock = clock
     return app, auth_provider, profiles, links

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.enums import Role
@@ -19,6 +20,8 @@ class ProfileRepository(Protocol):
     ) -> None: ...
 
     async def get_by_id(self, user_id: UUID, *, email: str = "") -> Profile | None: ...
+
+    async def get_names_by_ids(self, user_ids: Collection[UUID]) -> dict[UUID, str]: ...
 
     async def update_name(self, user_id: UUID, name: str) -> None: ...
 
@@ -74,6 +77,16 @@ class PostgresProfileRepository:
             llm_consent_at=row["llm_consent_at"],
             created_at=row["created_at"],
         )
+
+    async def get_names_by_ids(self, user_ids: Collection[UUID]) -> dict[UUID, str]:
+        if not user_ids:
+            return {}
+        stmt = text("SELECT user_id, name FROM profiles WHERE user_id IN :ids").bindparams(
+            bindparam("ids", expanding=True)
+        )
+        async with self._sessions() as session:
+            rows = (await session.execute(stmt, {"ids": list(set(user_ids))})).mappings().all()
+        return {row["user_id"]: str(row["name"]) for row in rows}
 
     async def update_name(self, user_id: UUID, name: str) -> None:
         async with self._sessions() as session:

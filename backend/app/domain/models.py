@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from app.domain.enums import LinkStatus, Role
+from app.domain.enums import LinkStatus, MemoryStatus, MemoryType, Role
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +53,43 @@ class CareLink:
     ended_at: datetime | None
     patient_name: str = ""
     member_name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Memory:
+    """Stored memory document (MongoDB `memories`, PRD §7.2, FR-M3-15..23)."""
+
+    memory_id: UUID
+    owner_id: UUID
+    author_id: UUID
+    author_role: Role
+    memory_type: MemoryType
+    status: MemoryStatus
+    created_at: datetime
+    updated_at: datetime
+    search_text: str = ""
+    error_code: str | None = None
+    text: str | None = None
+    audio_ref: str | None = None
+    transcript: str | None = None
+    duration_s: float | None = None
+    photo_ref: str | None = None
+    thumbnail_ref: str | None = None
+    place_label: str | None = None
+    sighted_at: datetime | None = None
+    author_name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class TextPassage:
+    """Ordered passage extracted from a memory for retrieval (PRD §7.2, FR-M4-08/09)."""
+
+    passage_id: UUID
+    owner_id: UUID
+    memory_id: UUID
+    position: int
+    text: str
+    representation_ref: UUID | None = None
 
 
 def visibility_summary_for_role(role: Role) -> tuple[str, ...]:

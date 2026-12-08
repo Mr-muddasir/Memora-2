@@ -9,6 +9,8 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.ai.fakes import FakeSemanticIndex
+from app.ai.interfaces import SemanticIndex
 from app.common.clock import Clock, SystemClock
 from app.common.errors import register_error_handlers
 from app.common.logging import configure_logging, get_logger
@@ -19,8 +21,9 @@ from app.common.middleware import (
 )
 from app.common.rate_limit import RateLimit, RateLimiter, RedisCounterStore
 from app.common.security import JwksTokenVerifier, LocalTokenVerifier, TokenVerifier
-from app.config import AuthProviderName, Settings, get_settings
+from app.config import AuthProviderName, Settings, StorageAdapterName, get_settings
 from app.jobs.delete_user import UserDeletionRunner
+from app.jobs.in_process import InProcessMemoryJobScheduler
 from app.repositories.auth_provider import (
     AuthProvider,
     LocalAuthProvider,
@@ -28,15 +31,20 @@ from app.repositories.auth_provider import (
 )
 from app.repositories.care_link import CareLinkRepository, PostgresCareLinkRepository
 from app.repositories.db import DataStores, create_data_stores
+from app.repositories.files import FileStorage, LocalFileStorage, SupabaseFileStorage
+from app.repositories.memory import MemoryRepository, MongoMemoryRepository
+from app.repositories.passage import MongoPassageRepository, PassageRepository
 from app.repositories.user import PostgresProfileRepository, ProfileRepository
 from app.routers.auth import router as auth_router
 from app.routers.health import ReadinessChecker
 from app.routers.health import router as health_router
 from app.routers.links import router as links_router
+from app.routers.memories import router as memories_router
 from app.routers.profile import router as profile_router
 from app.services.access import AccessService
 from app.services.auth import AuthService
 from app.services.care_link import CareLinkService
+from app.services.memory import MemoryService
 
 _log = get_logger(__name__)
 API_V1_PREFIX = "/api/v1"
@@ -88,6 +96,19 @@ def _build_auth_provider(settings: Settings, http: httpx.AsyncClient, clock: Clo
     )
 
 
+def _build_file_storage(settings: Settings, http: httpx.AsyncClient) -> FileStorage:
+    if settings.storage_adapter is StorageAdapterName.LOCAL:
+        return LocalFileStorage(settings.local_storage_dir)
+    assert settings.supabase_url is not None  # noqa: S101
+    assert settings.supabase_service_key is not None  # noqa: S101
+    return SupabaseFileStorage(
+        supabase_url=settings.supabase_url,
+        service_key=settings.supabase_service_key.get_secret_value(),
+        buckets=(settings.storage_bucket_photos, settings.storage_bucket_audio),
+        http=http,
+    )
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -98,6 +119,11 @@ def create_app(
     auth_provider: AuthProvider | None = None,
     profiles: ProfileRepository | None = None,
     care_links: CareLinkRepository | None = None,
+    memories: MemoryRepository | None = None,
+    passages: PassageRepository | None = None,
+    semantic_index: SemanticIndex | None = None,
+    file_storage: FileStorage | None = None,
+    eager_jobs: bool = False,
     clock: Clock | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application.
@@ -120,11 +146,41 @@ def create_app(
         active_auth = auth_provider or _build_auth_provider(cfg, http_client, active_clock)
         active_profiles = profiles or PostgresProfileRepository(active_stores.pg_session_factory)
         active_links = care_links or PostgresCareLinkRepository(active_stores.pg_session_factory)
+        active_memories = memories or MongoMemoryRepository(active_stores.mongo_db["memories"])
+        active_passages = passages or MongoPassageRepository(
+            active_stores.mongo_db["text_passages"]
+        )
+        # Phase 3 swaps in the MiniLM + pgvector adapter when EMBED_ADAPTER=minilm.
+        active_index = semantic_index or FakeSemanticIndex()
+        active_files = file_storage or _build_file_storage(cfg, http_client)
+
+        access_service = AccessService(active_links)
+        scheduler = InProcessMemoryJobScheduler(eager=eager_jobs)
+        memory_service = MemoryService(
+            memories=active_memories,
+            passages=active_passages,
+            semantic_index=active_index,
+            files=active_files,
+            profiles=active_profiles,
+            access=access_service,
+            scheduler=scheduler,
+            clock=active_clock,
+            max_transcript_chars=cfg.max_transcript_chars,
+            max_transcript_file_bytes=cfg.max_transcript_file_mb * 1024 * 1024,
+            default_page_size=cfg.page_size,
+            passage_words=cfg.passage_words,
+            passage_overlap=cfg.passage_overlap,
+        )
+        scheduler.bind(
+            process_fn=memory_service.process_memory,
+            delete_fn=memory_service.execute_delete_memory,
+        )
         deleter = UserDeletionRunner(
             auth=active_auth,
             profiles=active_profiles,
             links=active_links,
             clock=active_clock,
+            cleanup_hooks=(memory_service.cleanup_owner_data,),
         )
 
         app.state.settings = cfg
@@ -136,7 +192,10 @@ def create_app(
         )
         app.state.profiles = active_profiles
         app.state.care_links = active_links
-        app.state.access_service = AccessService(active_links)
+        app.state.access_service = access_service
+        app.state.memory_service = memory_service
+        app.state.semantic_index = active_index
+        app.state.job_scheduler = scheduler
         app.state.auth_service = AuthService(
             auth=active_auth,
             profiles=active_profiles,
@@ -155,6 +214,7 @@ def create_app(
         try:
             yield
         finally:
+            await scheduler.drain()
             await http_client.aclose()
             if owned_stores is not None:
                 await owned_stores.close()
@@ -162,7 +222,6 @@ def create_app(
 
     docs_url = None if cfg.is_production else "/docs"
     openapi_url = None if cfg.is_production else "/openapi.json"
-
     app = FastAPI(
         title="Memora API",
         version="0.1.0",
@@ -171,9 +230,12 @@ def create_app(
         openapi_url=openapi_url,
         lifespan=lifespan,
     )
+    _install_middleware_and_routers(app, cfg)
+    return app
 
+
+def _install_middleware_and_routers(app: FastAPI, cfg: Settings) -> None:
     register_error_handlers(app)
-
     if cfg.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -191,4 +253,4 @@ def create_app(
     app.include_router(auth_router, prefix=API_V1_PREFIX)
     app.include_router(profile_router, prefix=API_V1_PREFIX)
     app.include_router(links_router, prefix=API_V1_PREFIX)
-    return app
+    app.include_router(memories_router, prefix=API_V1_PREFIX)

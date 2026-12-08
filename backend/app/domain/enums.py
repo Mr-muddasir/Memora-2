@@ -56,3 +56,31 @@ class Relationship(StrEnum):
     OWNER = "owner"
     ACTIVE_LINK = "active_link"
     NO_ACTIVE_LINK = "no_active_link"
+
+
+class MemoryType(StrEnum):
+    """All five stored memory types (PRD §5.4, §7.2, FR-M3-15)."""
+
+    TEXT_NOTE = "text_note"
+    VOICE_NOTE = "voice_note"
+    PHOTO = "photo"
+    CONSULTATION_TRANSCRIPT = "consultation_transcript"
+    CARE_NOTE = "care_note"
+
+    @property
+    def data_type(self) -> DataType:
+        """Map a memory type to its access-policy DataType."""
+        return DataType(self.value)
+
+    @property
+    def is_consultation_record(self) -> bool:
+        """True for records that display author name + role (FR-M3-23) and feed Q&A."""
+        return self in {MemoryType.CONSULTATION_TRANSCRIPT, MemoryType.CARE_NOTE}
+
+
+class MemoryStatus(StrEnum):
+    """Processing status of every saved memory (SRDS Fig 5.28, FR-M3-17)."""
+
+    PROCESSING = "processing"
+    READY = "ready"
+    FAILED = "failed"
