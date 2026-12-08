@@ -1,0 +1,44 @@
+{
+  "@@locale": "en",
+  "appTitle": "Memora",
+  "appTagline": "Find your things. Remember what matters.",
+  "actionSave": "Save",
+  "actionCancel": "Cancel",
+  "actionRetry": "Retry",
+  "actionDelete": "Delete",
+  "actionSearch": "Search",
+  "actionAccept": "Accept",
+  "actionDecline": "Decline",
+  "actionEndLink": "End link",
+  "actionLogIn": "Log in",
+  "actionCreateAccount": "Create account",
+  "actionForgotPassword": "Forgot password",
+  "actionAdd": "Add",
+  "noticeMedicalDisclaimer": "Memora does not diagnose or treat any medical condition and gives no medical advice. It only stores and finds text and readings that were saved.",
+  "noticeAiCreated": "This answer was created by an AI component. Please check the source text.",
+  "noticeAiShort": "Made by AI. Please check the source.",
+  "noticeItemLastSeen": "Last seen in a photo taken on {dateTime}. The item may have moved.",
+  "@noticeItemLastSeen": {
+    "placeholders": {
+      "dateTime": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeDetectedItems": "Detected items may be incomplete or wrong. Please check the photo.",
+  "noticeReadingsReference": "Memora stores readings for reference. It does not interpret them.",
+  "noticeNoAnswer": "The saved consultation records do not contain an answer to this question.",
+  "noticeNoItemStored": "No photo of this item has been saved.",
+  "noticeLinkRequestSent": "If this email address belongs to a Patient account, the request was sent.",
+  "noticeAccessDenied": "You do not have access to this information.",
+  "noticeExternalServiceConsent": "Your question and the matching text from your saved records are sent to an external language service to create the answer. Do you agree?",
+  "noticeEnglishOnly": "English only.",
+  "emptyMemories": "Nothing saved yet. Add your first note, voice note or photo.",
+  "emptyResults": "No matching memories found.",
+  "emptyReadings": "No readings yet.",
+  "emptyReminders": "No reminders. Add one to get a notification.",
+  "emptyLinks": "No linked people yet.",
+  "errorOffline": "No internet connection. Please connect and try again.",
+  "errorGeneric": "Something went wrong. Please try again.",
+  "searchHint": "Ask anything, e.g. Where are my keys?"
+}
