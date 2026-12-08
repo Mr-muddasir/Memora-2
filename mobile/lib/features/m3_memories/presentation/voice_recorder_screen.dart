@@ -94,7 +94,8 @@ class _VoiceNoteRecorderScreenState
 
   Future<void> _stopRecording() async {
     _timer?.cancel();
-    await _levelSub?.cancel();
+    unawaited(_levelSub?.cancel());
+    _levelSub = null;
     final clip = await _recorder.stopRecording();
     if (!mounted) return;
     setState(() {
@@ -227,6 +228,7 @@ class _VoiceNoteRecorderScreenState
                           color: c.primary,
                           shape: const CircleBorder(),
                           child: InkWell(
+                            key: const ValueKey('voice_record_button'),
                             customBorder: const CircleBorder(),
                             onTap: _phase == _RecorderPhase.recording
                                 ? _stopRecording

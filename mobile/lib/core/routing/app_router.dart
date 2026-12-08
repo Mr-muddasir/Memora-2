@@ -18,6 +18,8 @@ import 'package:memora/features/m3_memories/domain/memory_models.dart';
 import 'package:memora/features/m3_memories/presentation/add_memory_sheet.dart';
 import 'package:memora/features/m3_memories/presentation/memory_detail_screen.dart';
 import 'package:memora/features/m3_memories/presentation/memory_editors.dart';
+import 'package:memora/features/m3_memories/presentation/voice_recorder_screen.dart';
+import 'package:memora/features/m5_search/presentation/search_results_screen.dart';
 
 /// Matches backend `Role` enum (FR-M1-01, FR-M1-10).
 enum UserRole { patient, doctor, caretaker }
@@ -157,6 +159,16 @@ List<RouteBase> _roleSubtree(UserRole role) {
             path: 'memories/new-transcript',
             builder: (_, _) => const TranscriptEditorScreen(),
           ),
+          GoRoute(
+            path: 'memories/new-voice',
+            builder: (_, _) => const VoiceNoteRecorderScreen(),
+          ),
+          GoRoute(
+            path: 'search',
+            builder: (_, state) => SearchResultsScreen(
+              initialQuery: state.uri.queryParameters['q'] ?? '',
+            ),
+          ),
         ],
         if (role == UserRole.doctor) ...[
           GoRoute(
@@ -209,10 +221,8 @@ class _RoleShellHomeState extends ConsumerState<_RoleShellHome> {
             MaterialPageRoute(builder: (_) => const TranscriptEditorScreen()),
           );
         case AddMemoryChoice.voiceNote:
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Voice note recording arrives in Phase 3.'),
-            ),
+          await Navigator.of(context).push<MemoryItem>(
+            MaterialPageRoute(builder: (_) => const VoiceNoteRecorderScreen()),
           );
         case AddMemoryChoice.photo:
           ScaffoldMessenger.of(context).showSnackBar(

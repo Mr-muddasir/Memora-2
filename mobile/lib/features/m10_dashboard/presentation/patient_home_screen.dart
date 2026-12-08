@@ -14,6 +14,7 @@ import 'package:memora/core/widgets/memory_card.dart';
 import 'package:memora/core/widgets/notice_banner.dart';
 import 'package:memora/core/widgets/search_bar_with_mic.dart';
 import 'package:memora/core/widgets/states.dart';
+import 'package:memora/core/widgets/voice_input_sheet.dart';
 import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
 import 'package:memora/features/m2_links/presentation/care_links_controller.dart';
 import 'package:memora/features/m3_memories/domain/memory_models.dart';
@@ -21,6 +22,8 @@ import 'package:memora/features/m3_memories/presentation/add_memory_sheet.dart';
 import 'package:memora/features/m3_memories/presentation/memories_controller.dart';
 import 'package:memora/features/m3_memories/presentation/memory_detail_screen.dart';
 import 'package:memora/features/m3_memories/presentation/memory_editors.dart';
+import 'package:memora/features/m3_memories/presentation/voice_recorder_screen.dart';
+import 'package:memora/features/m5_search/presentation/search_controller.dart';
 
 /// S-05 Patient Home / Dashboard (DESIGN.md §5.3, §8, FR-M10-01..13, NFR-USAB-04).
 class PatientHomeScreen extends ConsumerStatefulWidget {
@@ -95,9 +98,33 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
         );
         if (created != null) _syncPolling();
       case AddMemoryChoice.voiceNote:
-        _showPhaseNotice('Voice note recording arrives in Phase 3 (Speech & Search).');
+        final created = await Navigator.of(context).push<MemoryItem>(
+          MaterialPageRoute(builder: (_) => const VoiceNoteRecorderScreen()),
+        );
+        if (created != null) _syncPolling();
       case AddMemoryChoice.photo:
         _showPhaseNotice('Photo capture and item detection arrive in Phase 4.');
+    }
+  }
+
+  Future<void> _openSearch(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    await context.push(
+      '${AppRoutes.patientHome}/search?q=${Uri.encodeQueryComponent(trimmed)}',
+    );
+  }
+
+  Future<void> _openVoiceSearch() async {
+    final recognized = await VoiceInputSheet.show(
+      context,
+      title: 'Speak your search',
+      onRecognize: (clip) =>
+          ref.read(searchRepositoryProvider).recognizeVoiceQuery(clip),
+    );
+    if (recognized != null && mounted) {
+      _searchController.text = recognized;
+      await _openSearch(recognized);
     }
   }
 
@@ -255,12 +282,8 @@ class _PatientHomeScreenState extends ConsumerState<PatientHomeScreen> {
                     // First primary element on Home: SearchBarWithMic (NFR-USAB-04)
                     SearchBarWithMic(
                       controller: _searchController,
-                      onSubmitted: (_) => _showPhaseNotice(
-                        'Semantic search and item answers arrive in Phase 3 & 4.',
-                      ),
-                      onMicTap: () => _showPhaseNotice(
-                        'Voice search arrives in Phase 3. English only.',
-                      ),
+                      onSubmitted: (q) => unawaited(_openSearch(q)),
+                      onMicTap: () => unawaited(_openVoiceSearch()),
                     ),
                     const SizedBox(height: MemoraSpacing.lg),
 
