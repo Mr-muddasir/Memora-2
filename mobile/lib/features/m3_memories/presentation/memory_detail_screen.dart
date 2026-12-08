@@ -1,0 +1,262 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:memora/core/errors/app_failure.dart';
+import 'package:memora/core/graphics/app_icon.dart';
+import 'package:memora/core/layout/window_class.dart';
+import 'package:memora/core/routing/app_router.dart';
+import 'package:memora/core/theme/tokens.dart';
+import 'package:memora/core/widgets/app_button.dart';
+import 'package:memora/core/widgets/states.dart';
+import 'package:memora/core/widgets/status_chip.dart';
+import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
+import 'package:memora/features/m3_memories/domain/memory_models.dart';
+import 'package:memora/features/m3_memories/presentation/memories_controller.dart';
+import 'package:memora/features/m3_memories/presentation/memory_editors.dart';
+
+/// S-13 Memory Detail screen (FR-M10-08, FR-M10-09, FR-M3-18..23).
+class MemoryDetailScreen extends StatelessWidget {
+  const new({required this.memoryId, super.key});
+
+  final String memoryId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Memory details')),
+      body: SafeArea(
+        child: MemoryDetailPane(
+          memoryId: memoryId,
+          onDeleted: () => Navigator.of(context).maybePop(),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reusable detail pane used both in [MemoryDetailScreen] and in the right pane
+/// of [TwoPane] on expanded tablet screens (DESIGN.md §5.3).
+class MemoryDetailPane extends ConsumerStatefulWidget {
+  const new({
+    required this.memoryId,
+    super.key,
+    this.onDeleted,
+  });
+
+  final String memoryId;
+  final VoidCallback? onDeleted;
+
+  @override
+  ConsumerState<MemoryDetailPane> createState() => _MemoryDetailPaneState();
+}
+
+class _MemoryDetailPaneState extends ConsumerState<MemoryDetailPane> {
+  MemoryItem? _memory;
+  AppFailure? _error;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_fetch());
+  }
+
+  @override
+  void didUpdateWidget(covariant MemoryDetailPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.memoryId != widget.memoryId) {
+      unawaited(_fetch());
+    }
+  }
+
+  Future<void> _fetch() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final item = await ref.read(memoryRepositoryProvider).getMemory(widget.memoryId);
+      if (mounted) {
+        setState(() {
+          _memory = item;
+          _loading = false;
+        });
+      }
+    } on AppFailure catch (failure) {
+      if (mounted) {
+        setState(() {
+          _error = failure;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _edit(MemoryItem item) async {
+    MemoryItem? updated;
+    if (item.kind == MemoryKind.textNote) {
+      updated = await Navigator.of(context).push<MemoryItem>(
+        MaterialPageRoute(builder: (_) => TextNoteEditorScreen(existing: item)),
+      );
+    } else if (item.kind == MemoryKind.careNote) {
+      updated = await Navigator.of(context).push<MemoryItem>(
+        MaterialPageRoute(
+          builder: (_) => CareNoteEditorScreen(
+            patientId: item.ownerId,
+            existing: item,
+          ),
+        ),
+      );
+    }
+    if (updated != null && mounted) {
+      setState(() => _memory = updated);
+    }
+  }
+
+  Future<void> _retry(MemoryItem item) async {
+    final updated = await ref
+        .read(patientMemoriesControllerProvider.notifier)
+        .retryMemory(item.memoryId);
+    if (updated != null && mounted) {
+      setState(() => _memory = updated);
+    }
+  }
+
+  Future<void> _confirmDelete(MemoryItem item) async {
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: 'Delete this ${item.kind.label.toLowerCase()}?',
+      message:
+          'This will permanently delete the record and its search index entries.',
+    );
+    if (!confirmed || !mounted) return;
+    final ok = await ref
+        .read(patientMemoriesControllerProvider.notifier)
+        .deleteMemory(item.memoryId);
+    if (ok && mounted) {
+      widget.onDeleted?.call();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = horizontalPaddingFor(windowClassOf(context));
+    if (_loading) {
+      return Padding(
+        padding: EdgeInsets.all(pad),
+        child: const ContentWidth(
+          child: Column(
+            children: [
+              SkeletonBox(height: 160),
+              SizedBox(height: MemoraSpacing.md),
+              SkeletonBox(height: 80),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_error != null || _memory == null) {
+      return ErrorState(
+        message: _error?.message ?? 'The requested information was not found.',
+        isOffline: _error is OfflineFailure,
+        onRetry: _fetch,
+      );
+    }
+
+    final item = _memory!;
+    final c = context.colors;
+    final session = ref.watch(authControllerProvider).session;
+    final (actorId, actorRole) = switch (session) {
+      AuthenticatedSession(:final userId, :final role) => (userId, role),
+      _ => ('', UserRole.patient),
+    };
+
+    final canEdit = item.canEdit(actorId: actorId, actorRole: actorRole);
+    final canDelete = item.canDelete(actorId: actorId, actorRole: actorRole);
+    final canRetry = item.canRetry(actorId: actorId);
+    final formattedDate = DateFormat('EEE d MMM yyyy, h:mm a').format(
+      item.createdAt.toLocal(),
+    );
+    final authorRoleLabel = item.authorRole == UserRole.doctor ? 'Doctor' : 'Patient';
+    final fullBody = item.text ?? item.transcript ?? item.preview;
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(pad),
+      child: ContentWidth(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(MemoraSpacing.lg),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(MemoraRadii.card),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      AppIcon(item.kind.icon, size: 28, color: c.primary),
+                      const SizedBox(width: MemoraSpacing.sm),
+                      Expanded(
+                        child: Text(item.kind.label, style: context.textStyles.titleLarge),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: MemoraSpacing.xs),
+                  Text(formattedDate, style: context.textStyles.bodySmall),
+                  if (item.kind.isConsultationRecord && item.authorName.isNotEmpty) ...[
+                    const SizedBox(height: MemoraSpacing.xxs),
+                    Text(
+                      'Saved by ${item.authorName} ($authorRoleLabel)',
+                      style: context.textStyles.labelLarge?.copyWith(color: c.inkSoft),
+                    ),
+                  ],
+                  const SizedBox(height: MemoraSpacing.sm),
+                  StatusChip(
+                    status: item.status,
+                    onRetry: canRetry ? () => _retry(item) : null,
+                  ),
+                  const SizedBox(height: MemoraSpacing.lg),
+                  Divider(color: c.surfaceAlt),
+                  const SizedBox(height: MemoraSpacing.lg),
+                  SelectableText(
+                    fullBody.isEmpty ? 'No text content.' : fullBody,
+                    style: context.textStyles.bodyLarge,
+                  ),
+                ],
+              ),
+            ),
+            if (canEdit || canDelete) ...[
+              const SizedBox(height: MemoraSpacing.xl),
+              Wrap(
+                spacing: MemoraSpacing.sm,
+                runSpacing: MemoraSpacing.sm,
+                children: [
+                  if (canEdit)
+                    AppButton(
+                      label: 'Edit',
+                      variant: AppButtonVariant.secondary,
+                      icon: AppIconName.edit,
+                      onPressed: () => _edit(item),
+                    ),
+                  if (canDelete)
+                    AppButton(
+                      label: 'Delete',
+                      variant: AppButtonVariant.destructive,
+                      icon: AppIconName.trash,
+                      onPressed: () => _confirmDelete(item),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

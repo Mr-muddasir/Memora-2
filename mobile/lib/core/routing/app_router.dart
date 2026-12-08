@@ -1,15 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:memora/core/graphics/app_icon.dart';
 import 'package:memora/core/layout/window_class.dart';
 import 'package:memora/core/theme/tokens.dart';
 import 'package:memora/features/gallery/gallery_screen.dart';
+import 'package:memora/features/m10_dashboard/presentation/patient_home_screen.dart';
 import 'package:memora/features/m1_auth/presentation/login_screen.dart';
 import 'package:memora/features/m1_auth/presentation/profile_and_about_screens.dart';
 import 'package:memora/features/m1_auth/presentation/register_screen.dart';
 import 'package:memora/features/m1_auth/presentation/verify_and_reset_screens.dart';
 import 'package:memora/features/m2_links/presentation/care_links_screen.dart';
+import 'package:memora/features/m3_memories/domain/memory_models.dart';
+import 'package:memora/features/m3_memories/presentation/add_memory_sheet.dart';
+import 'package:memora/features/m3_memories/presentation/memory_detail_screen.dart';
+import 'package:memora/features/m3_memories/presentation/memory_editors.dart';
 
 /// Matches backend `Role` enum (FR-M1-01, FR-M1-10).
 enum UserRole { patient, doctor, caretaker }
@@ -140,21 +148,83 @@ List<RouteBase> _roleSubtree(UserRole role) {
       routes: [
         GoRoute(path: 'links', builder: (_, _) => const CareLinksScreen()),
         GoRoute(path: 'profile', builder: (_, _) => const ProfileScreen()),
+        if (role == UserRole.patient) ...[
+          GoRoute(
+            path: 'memories/new-note',
+            builder: (_, _) => const TextNoteEditorScreen(),
+          ),
+          GoRoute(
+            path: 'memories/new-transcript',
+            builder: (_, _) => const TranscriptEditorScreen(),
+          ),
+        ],
+        if (role == UserRole.doctor) ...[
+          GoRoute(
+            path: 'patients/:patientId/new-transcript',
+            builder: (_, state) => TranscriptEditorScreen(
+              patientId: state.pathParameters['patientId'],
+            ),
+          ),
+          GoRoute(
+            path: 'patients/:patientId/new-care-note',
+            builder: (_, state) => CareNoteEditorScreen(
+              patientId: state.pathParameters['patientId']!,
+            ),
+          ),
+        ],
+        GoRoute(
+          path: 'memories/:memoryId',
+          builder: (_, state) => MemoryDetailScreen(
+            memoryId: state.pathParameters['memoryId']!,
+          ),
+        ),
       ],
     ),
   ];
 }
 
-class _RoleShellHome extends StatefulWidget {
+class _RoleShellHome extends ConsumerStatefulWidget {
   const new({required this.role});
   final UserRole role;
 
   @override
-  State<_RoleShellHome> createState() => _RoleShellHomeState();
+  ConsumerState<_RoleShellHome> createState() => _RoleShellHomeState();
 }
 
-class _RoleShellHomeState extends State<_RoleShellHome> {
+class _RoleShellHomeState extends ConsumerState<_RoleShellHome> {
   int _index = 0;
+
+  Future<void> _onPatientNavSelected(int index) async {
+    // Index 1 is the primary "Add" action (S-06, PRD §11.1).
+    if (index == 1) {
+      final choice = await AddMemorySheet.show(context);
+      if (choice == null || !mounted) return;
+      switch (choice) {
+        case AddMemoryChoice.textNote:
+          await Navigator.of(context).push<MemoryItem>(
+            MaterialPageRoute(builder: (_) => const TextNoteEditorScreen()),
+          );
+        case AddMemoryChoice.transcript:
+          await Navigator.of(context).push<MemoryItem>(
+            MaterialPageRoute(builder: (_) => const TranscriptEditorScreen()),
+          );
+        case AddMemoryChoice.voiceNote:
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Voice note recording arrives in Phase 3.'),
+            ),
+          );
+        case AddMemoryChoice.photo:
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Photo capture arrives in Phase 4.'),
+            ),
+          );
+      }
+      return;
+    }
+    setState(() => _index = index);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -166,23 +236,36 @@ class _RoleShellHomeState extends State<_RoleShellHome> {
       UserRole.caretaker => c.caretaker,
     };
 
-    final destinations = switch (role) {
-      UserRole.patient => const [
-          AdaptiveDestination(label: 'Home', icon: AppIconName.home),
-          AdaptiveDestination(label: 'Links', icon: AppIconName.links),
-          AdaptiveDestination(label: 'Profile', icon: AppIconName.user),
-        ],
-      UserRole.doctor || UserRole.caretaker => const [
-          AdaptiveDestination(label: 'Patients', icon: AppIconName.user),
-          AdaptiveDestination(label: 'Care links', icon: AppIconName.links),
-          AdaptiveDestination(label: 'Profile', icon: AppIconName.user),
-        ],
-    };
+    if (role == UserRole.patient) {
+      const destinations = [
+        AdaptiveDestination(label: 'Home', icon: AppIconName.home),
+        AdaptiveDestination(label: 'Add', icon: AppIconName.plus),
+        AdaptiveDestination(label: 'Links', icon: AppIconName.links),
+        AdaptiveDestination(label: 'Profile', icon: AppIconName.user),
+      ];
+      final body = switch (_index) {
+        2 => const CareLinksScreen(),
+        3 => const ProfileScreen(),
+        _ => const PatientHomeScreen(),
+      };
+      return AdaptiveScaffold(
+        destinations: destinations,
+        selectedIndex: _index,
+        onSelected: (i) => unawaited(_onPatientNavSelected(i)),
+        body: body,
+      );
+    }
+
+    const destinations = [
+      AdaptiveDestination(label: 'Patients', icon: AppIconName.user),
+      AdaptiveDestination(label: 'Care links', icon: AppIconName.links),
+      AdaptiveDestination(label: 'Profile', icon: AppIconName.user),
+    ];
 
     final body = switch (_index) {
       1 => const CareLinksScreen(),
       2 => const ProfileScreen(),
-      _ => _HomeSummaryPlaceholder(role: role),
+      _ => _MemberPatientsPlaceholder(role: role),
     };
 
     return AdaptiveScaffold(
@@ -195,24 +278,20 @@ class _RoleShellHomeState extends State<_RoleShellHome> {
   }
 }
 
-class _HomeSummaryPlaceholder extends StatelessWidget {
+class _MemberPatientsPlaceholder extends StatelessWidget {
   const new({required this.role});
   final UserRole role;
 
   @override
   Widget build(BuildContext context) {
-    final title = switch (role) {
-      UserRole.patient => 'Patient Home',
-      UserRole.doctor => 'Doctor Home',
-      UserRole.caretaker => 'Caretaker Home',
-    };
+    final title = role == UserRole.doctor ? 'Doctor Home' : 'Caretaker Home';
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(MemoraSpacing.xl),
           child: Text(
-            'Identity and Care Links are active. Memories, Search, Readings and Reminders arrive in Phases 2–8.',
+            'Linked patient dashboards (S-21..S-24) arrive in Phase 8. Use the Care links tab to manage patient links.',
             style: context.textStyles.bodyLarge,
             textAlign: TextAlign.center,
           ),

@@ -1,8 +1,10 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:memora/core/network/token_storage.dart';
 
-/// Builds the shared Dio HTTP client with auth header injection and
-/// safe timeouts (PRD §11.4). Never logs request/response bodies.
+/// Builds the shared Dio HTTP client with auth header injection, single-in-flight
+/// token refresh, and safe timeouts (PRD §11.4). Never logs request/response bodies.
 Dio createApiClient({
   required String baseUrl,
   required TokenStorage tokenStorage,
@@ -21,42 +23,106 @@ Dio createApiClient({
     ),
   );
 
-  dio.interceptors.add(
-    _AuthInterceptor(
-      tokenStorage: tokenStorage,
-      onUnauthorized: onUnauthorized,
-    ),
-  );
-  dio.interceptors.add(_IdempotentGetRetryInterceptor(dio));
+  dio.interceptors
+    ..add(
+      _AuthAndRefreshInterceptor(
+        dio: dio,
+        tokenStorage: tokenStorage,
+        onUnauthorized: onUnauthorized,
+      ),
+    )
+    ..add(_IdempotentGetRetryInterceptor(dio));
   return dio;
 }
 
 typedef VoidCallback = void Function();
 
-class _AuthInterceptor extends Interceptor {
-  new({required this.tokenStorage, this.onUnauthorized});
+class _AuthAndRefreshInterceptor extends Interceptor {
+  new({
+    required this.dio,
+    required this.tokenStorage,
+    this.onUnauthorized,
+  });
 
+  final Dio dio;
   final TokenStorage tokenStorage;
   final VoidCallback? onUnauthorized;
+  Completer<bool>? _refreshInFlight;
 
   @override
   Future<void> onRequest(
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final token = await tokenStorage.readAccessToken();
-    if (token != null && token.isNotEmpty) {
-      options.headers['Authorization'] = 'Bearer $token';
+    if (options.extra['skipAuth'] != true) {
+      final token = await tokenStorage.readAccessToken();
+      if (token != null && token.isNotEmpty) {
+        options.headers['Authorization'] = 'Bearer $token';
+      }
     }
     handler.next(options);
   }
 
   @override
-  void onError(DioException err, ErrorInterceptorHandler handler) {
-    if (err.response?.statusCode == 401) {
+  Future<void> onError(DioException err, ErrorInterceptorHandler handler) async {
+    final status = err.response?.statusCode;
+    final path = err.requestOptions.path;
+    final alreadyRefreshed = err.requestOptions.extra['refreshed'] == true;
+    final isAuthEndpoint = path.contains('/auth/login') || path.contains('/auth/refresh');
+
+    if (status == 401 && !alreadyRefreshed && !isAuthEndpoint) {
+      final refreshed = await _tryRefreshSingleFlight();
+      if (refreshed) {
+        final retryOpts = err.requestOptions
+          ..extra = {...err.requestOptions.extra, 'refreshed': true};
+        try {
+          final res = await dio.fetch<Object?>(retryOpts);
+          handler.resolve(res);
+          return;
+        } on DioException catch (retryErr) {
+          handler.next(retryErr);
+          return;
+        }
+      }
       onUnauthorized?.call();
     }
     handler.next(err);
+  }
+
+  Future<bool> _tryRefreshSingleFlight() async {
+    if (_refreshInFlight != null) {
+      return await _refreshInFlight!.future;
+    }
+    final completer = Completer<bool>();
+    _refreshInFlight = completer;
+    try {
+      final refresh = await tokenStorage.readRefreshToken();
+      if (refresh == null || refresh.isEmpty) {
+        completer.complete(false);
+        return false;
+      }
+      final res = await dio.post<Map<String, Object?>>(
+        '/api/v1/auth/refresh',
+        data: {'refresh_token': refresh},
+        options: Options(extra: const {'skipAuth': true}),
+      );
+      final body = res.data;
+      final access = body?['access_token'] as String?;
+      final nextRefresh = body?['refresh_token'] as String?;
+      if (access != null && nextRefresh != null) {
+        await tokenStorage.saveTokens(accessToken: access, refreshToken: nextRefresh);
+        completer.complete(true);
+        return true;
+      }
+      completer.complete(false);
+      return false;
+    } on DioException {
+      await tokenStorage.clear();
+      completer.complete(false);
+      return false;
+    } finally {
+      _refreshInFlight = null;
+    }
   }
 }
 

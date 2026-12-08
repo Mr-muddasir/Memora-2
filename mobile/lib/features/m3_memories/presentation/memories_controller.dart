@@ -1,0 +1,255 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:memora/core/errors/app_failure.dart';
+import 'package:memora/core/routing/app_router.dart';
+import 'package:memora/core/widgets/status_chip.dart';
+import 'package:memora/features/m1_auth/presentation/auth_controller.dart';
+import 'package:memora/features/m3_memories/data/memory_api_repository.dart';
+import 'package:memora/features/m3_memories/domain/memory_models.dart';
+
+final memoryRepositoryProvider = Provider<MemoryRepository>((ref) {
+  return MemoryApiRepository(dio: ref.watch(apiClientProvider));
+});
+
+final txtFilePickerProvider = Provider<TxtFilePickerService>((ref) {
+  return const DeviceTxtFilePickerService();
+});
+
+class MemoriesListState {
+  const new({
+    this.items = const [],
+    this.filter = const MemoryFilter(),
+    this.nextCursor,
+    this.loading = false,
+    this.loadingMore = false,
+    this.busy = false,
+    this.error,
+  });
+
+  final List<MemoryItem> items;
+  final MemoryFilter filter;
+  final String? nextCursor;
+  final bool loading;
+  final bool loadingMore;
+  final bool busy;
+  final AppFailure? error;
+
+  bool get hasMore => nextCursor != null;
+
+  bool get hasProcessing =>
+      items.any((m) => m.status == MemoryProcessingStatus.processing);
+
+  MemoriesListState copyWith({
+    List<MemoryItem>? items,
+    MemoryFilter? filter,
+    String? nextCursor,
+    bool? loading,
+    bool? loadingMore,
+    bool? busy,
+    AppFailure? error,
+    bool clearCursor = false,
+    bool clearError = false,
+  }) {
+    return MemoriesListState(
+      items: items ?? this.items,
+      filter: filter ?? this.filter,
+      nextCursor: clearCursor ? null : (nextCursor ?? this.nextCursor),
+      loading: loading ?? this.loading,
+      loadingMore: loadingMore ?? this.loadingMore,
+      busy: busy ?? this.busy,
+      error: clearError ? null : (error ?? this.error),
+    );
+  }
+}
+
+final patientMemoriesControllerProvider =
+    NotifierProvider<PatientMemoriesController, MemoriesListState>(
+  PatientMemoriesController.new,
+);
+
+class PatientMemoriesController extends Notifier<MemoriesListState> {
+  @override
+  MemoriesListState build() => const MemoriesListState();
+
+  MemoryRepository get _repo => ref.read(memoryRepositoryProvider);
+
+  String? get _currentPatientId {
+    final session = ref.read(authControllerProvider).session;
+    return switch (session) {
+      AuthenticatedSession(:final userId, role: UserRole.patient) => userId,
+      _ => null,
+    };
+  }
+
+  Future<void> load({String? patientId}) async {
+    final pid = patientId ?? _currentPatientId;
+    if (pid == null) return;
+    state = state.copyWith(loading: true, clearError: true, clearCursor: true);
+    try {
+      final page = await _repo.listPatientMemories(
+        patientId: pid,
+        filter: state.filter,
+      );
+      state = state.copyWith(
+        loading: false,
+        items: page.items,
+        nextCursor: page.nextCursor,
+        clearCursor: page.nextCursor == null,
+      );
+    } on AppFailure catch (failure) {
+      state = state.copyWith(loading: false, error: failure);
+    }
+  }
+
+  Future<void> loadMore({String? patientId}) async {
+    final pid = patientId ?? _currentPatientId;
+    if (pid == null || !state.hasMore || state.loadingMore || state.loading) return;
+    state = state.copyWith(loadingMore: true, clearError: true);
+    try {
+      final page = await _repo.listPatientMemories(
+        patientId: pid,
+        filter: state.filter,
+        cursor: state.nextCursor,
+      );
+      state = state.copyWith(
+        loadingMore: false,
+        items: [...state.items, ...page.items],
+        nextCursor: page.nextCursor,
+        clearCursor: page.nextCursor == null,
+      );
+    } on AppFailure catch (failure) {
+      state = state.copyWith(loadingMore: false, error: failure);
+    }
+  }
+
+  Future<void> applyFilter(MemoryFilter filter, {String? patientId}) async {
+    state = state.copyWith(filter: filter, clearCursor: true);
+    await load(patientId: patientId);
+  }
+
+  Future<void> clearFilters({String? patientId}) async {
+    state = state.copyWith(filter: const MemoryFilter(), clearCursor: true);
+    await load(patientId: patientId);
+  }
+
+  Future<MemoryItem?> createTextNote(String text) {
+    return _createAndPrepend(() => _repo.createTextNote(text));
+  }
+
+  Future<MemoryItem?> createTranscript({
+    required String text,
+    String? patientId,
+  }) {
+    return _createAndPrepend(
+      () => _repo.createTranscript(text: text, patientId: patientId),
+    );
+  }
+
+  Future<MemoryItem?> createTranscriptFromTxt({
+    required PickedTxtFile file,
+    String? patientId,
+  }) {
+    return _createAndPrepend(
+      () => _repo.createTranscriptFromTxt(file: file, patientId: patientId),
+    );
+  }
+
+  Future<MemoryItem?> createCareNote({
+    required String patientId,
+    required String text,
+  }) {
+    return _createAndPrepend(
+      () => _repo.createCareNote(patientId: patientId, text: text),
+    );
+  }
+
+  Future<MemoryItem?> updateMemory({
+    required String memoryId,
+    String? text,
+    String? transcript,
+  }) async {
+    state = state.copyWith(busy: true, clearError: true);
+    try {
+      final updated = await _repo.updateMemory(
+        memoryId: memoryId,
+        text: text,
+        transcript: transcript,
+      );
+      _replaceItem(updated);
+      state = state.copyWith(busy: false);
+      return updated;
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+      return null;
+    }
+  }
+
+  Future<MemoryItem?> retryMemory(String memoryId) async {
+    state = state.copyWith(busy: true, clearError: true);
+    try {
+      final updated = await _repo.retryMemory(memoryId);
+      _replaceItem(updated);
+      state = state.copyWith(busy: false);
+      return updated;
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+      return null;
+    }
+  }
+
+  Future<bool> deleteMemory(String memoryId) async {
+    state = state.copyWith(busy: true, clearError: true);
+    try {
+      await _repo.deleteMemory(memoryId);
+      state = state.copyWith(
+        busy: false,
+        items: state.items.where((m) => m.memoryId != memoryId).toList(),
+      );
+      return true;
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+      return false;
+    }
+  }
+
+  /// Poll `GET /memories/{id}` for any items currently in `processing` (PRD §5.4).
+  Future<void> refreshProcessingItems() async {
+    final processing = state.items
+        .where((m) => m.status == MemoryProcessingStatus.processing)
+        .toList();
+    for (final item in processing) {
+      try {
+        final fresh = await _repo.getMemory(item.memoryId);
+        _replaceItem(fresh);
+      } on AppFailure {
+        // Ignore transient poll errors; next pull or backoff poll will retry.
+      }
+    }
+  }
+
+  Future<MemoryItem?> _createAndPrepend(
+    Future<MemoryItem> Function() createFn,
+  ) async {
+    state = state.copyWith(busy: true, clearError: true);
+    try {
+      final created = await createFn();
+      if (!state.filter.isActive || state.filter.kind == created.kind) {
+        state = state.copyWith(busy: false, items: [created, ...state.items]);
+      } else {
+        state = state.copyWith(busy: false);
+      }
+      return created;
+    } on AppFailure catch (failure) {
+      state = state.copyWith(busy: false, error: failure);
+      return null;
+    }
+  }
+
+  void _replaceItem(MemoryItem updated) {
+    state = state.copyWith(
+      items: [
+        for (final item in state.items)
+          if (item.memoryId == updated.memoryId) updated else item,
+      ],
+    );
+  }
+}
